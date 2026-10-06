@@ -119,6 +119,33 @@ def test_search_books_appends_search_query_param():
     assert "search=pride%20and%20prejudice" in captured_request["request"].full_url
 
 
+def test_search_books_never_combines_server_side_filters():
+    # Gutendex times out on search+languages and on mime_type; see search_books.
+    urls = []
+
+    def fake_urlopen(request, timeout=None):
+        urls.append(request.full_url)
+        return _mock_urlopen_returning(SAMPLE_GUTENDEX_RESPONSE)
+
+    with patch("typingapp.engine.gutenberg.urlopen", side_effect=fake_urlopen):
+        search_books(language="en", query="pride")
+        search_books(language="en")
+    assert "languages" not in urls[0] and "mime_type" not in urls[0]
+    assert "search" not in urls[1] and "mime_type" not in urls[1]
+
+
+def test_search_books_filters_language_client_side():
+    payload = json.dumps({"results": [
+        {"id": 1, "title": "A", "authors": [], "languages": ["fr"],
+         "formats": {"text/plain": "https://example.org/1.txt"}},
+        {"id": 2, "title": "B", "authors": [], "languages": ["en"],
+         "formats": {"text/plain": "https://example.org/2.txt"}},
+    ]}).encode()
+    with patch("typingapp.engine.gutenberg.urlopen", return_value=_mock_urlopen_returning(payload)):
+        books = search_books(language="en", query="x")
+    assert [b.gutenberg_id for b in books] == [2]
+
+
 def test_search_books_without_query_omits_search_param():
     with patch("typingapp.engine.gutenberg.urlopen", return_value=_mock_urlopen_returning(SAMPLE_GUTENDEX_RESPONSE)):
         search_books(language="en", limit=20)

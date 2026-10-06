@@ -28,9 +28,13 @@ class BookMeta:
 
 
 def search_books(language: str, limit: int = 20, query: str = "") -> list[BookMeta]:
-    url = f"{GUTENDEX_URL}?languages={language}&mime_type=text/plain"
+    # Gutendex hangs (>30s) on combined filters: `mime_type` with anything, or
+    # `search` with `languages`. Send at most ONE server-side filter and apply
+    # the rest client-side (plain-text format below, language here).
     if query.strip():
-        url += f"&search={quote(query.strip())}"
+        url = f"{GUTENDEX_URL}/?search={quote(query.strip())}"
+    else:
+        url = f"{GUTENDEX_URL}/?languages={language}"
     try:
         with _get(url, timeout=TIMEOUT_SECONDS) as response:
             payload = json.loads(response.read().decode("utf-8"))
@@ -38,7 +42,12 @@ def search_books(language: str, limit: int = 20, query: str = "") -> list[BookMe
         return []
 
     books: list[BookMeta] = []
-    for entry in payload.get("results", [])[:limit]:
+    for entry in payload.get("results", []):
+        if len(books) >= limit:
+            break
+        entry_languages = entry.get("languages")
+        if entry_languages and language not in entry_languages:
+            continue
         text_url = _find_plain_text_url(entry.get("formats", {}))
         if not text_url:
             continue
