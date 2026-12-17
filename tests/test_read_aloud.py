@@ -1,4 +1,5 @@
 import asyncio
+import time
 from pathlib import Path
 from unittest.mock import patch
 from textual.app import App
@@ -10,27 +11,43 @@ from typingapp.engine.adaptive import AdaptiveEngine
 from typingapp.engine.lesson import LessonEngine
 from typingapp.engine.sound import SoundPlayer
 from typingapp.engine import tts
-from typingapp.screens.lesson import LessonScreen, VOICE_MAX_LEAD_WORDS
+from typingapp.screens.lesson import LessonScreen
 
 APP_TCSS_PATH = str(Path(__file__).resolve().parent.parent / "typingapp" / "app.tcss")
-TEXT = " ".join(f"w{i}" for i in range(30))
+TEXT = "One two. Three four. Five six. Seven eight."
 
 
 class FakeSpeaker:
+    """Records what the lesson asks for. A sentence counts as "being spoken" until the test
+    sets `talking = False`, so tests decide exactly when a sentence ends."""
     available = True
     status = ""
 
     def __init__(self):
-        self.said, self.stops, self.language = [], 0, None
+        self.said, self.prepared, self.language, self.voice = [], [], None, None
+        self.talking = self.paused = False
 
     def set_language(self, language, voice=""):
-        self.language = language
+        self.language, self.voice = language, voice
 
-    def say(self, word, wpm):
-        self.said.append(word)
+    def speak(self, text, wpm):
+        self.said.append(text)
+        self.talking = True
+
+    def prepare(self, texts, wpm):
+        self.prepared.extend(texts)
+
+    def busy(self):
+        return self.talking
+
+    def pause(self):
+        self.paused = True
+
+    def resume(self):
+        self.paused = False
 
     def stop(self):
-        self.stops += 1
+        self.talking = False
 
 
 def _make_app(storage, cfg, screen):
@@ -72,36 +89,59 @@ def _cfg(**kw):
                      language="es", **kw)
 
 
-def test_voice_reads_ahead_but_waits_when_too_far_ahead(tmp_path):
+async def _wait(pilot, seconds=0.4):
+    await asyncio.sleep(seconds)
+    await pilot.pause()
+
+
+def test_voice_reads_whole_sentences_at_most_one_ahead_and_prepares_the_next(tmp_path):
     async def script(app, pilot):
-        await asyncio.sleep(4)             # 150 wpm ≈ 0.24 s a word: far longer than 8 words need
-        await pilot.pause()
-        assert app.voice.said == [f"w{i}" for i in range(VOICE_MAX_LEAD_WORDS)]
-        assert app.voice.language == "es"
+        await _wait(pilot)
+        assert app.voice.said == ["One two."] and app.voice.language == "es"
+        assert app.voice.prepared[:2] == ["Three four.", "Five six."]   # synthesised in advance
+        app.voice.talking = False                  # the first sentence ends
+        await _wait(pilot)
+        assert app.voice.said == ["One two.", "Three four."]
+        app.voice.talking = False
+        await _wait(pilot)                         # two ahead of a cursor that hasn't moved: waits
+        assert app.voice.said == ["One two.", "Three four."]
 
     _run(tmp_path, _cfg(), script)
 
 
-def test_voice_skips_words_already_typed(tmp_path):
+def test_voice_skips_sentences_already_typed(tmp_path):
     async def script(app, pilot):
-        app.screen._scorer.position = len("w0 w1 w2 w3 ")   # the typist jumps ahead of the voice
-        await asyncio.sleep(0.6)
-        await pilot.pause()
-        assert app.voice.said[:2] in (["w0", "w4"], ["w4", "w5"])
-        assert not {"w1", "w2", "w3"} & set(app.voice.said)
+        await _wait(pilot)
+        app.screen._scorer.position = TEXT.index("Five")      # the typist jumps ahead of the voice
+        app.voice.talking = False
+        await _wait(pilot)
+        assert app.voice.said == ["One two.", "Five six."]
 
     _run(tmp_path, _cfg(), script)
 
 
-def test_pause_silences_and_holds_the_voice(tmp_path):
+def test_voice_pauses_when_you_stop_typing_and_resumes_when_you_type(tmp_path):
     async def script(app, pilot):
-        await asyncio.sleep(0.4)
+        await _wait(pilot)
+        app.screen._last_key_time = time.monotonic() - 10    # no key for 10 s
+        await _wait(pilot)
+        assert app.voice.paused and "paused" in str(app.screen.query_one("#voice-val").render())
+        await pilot.press("O")
+        await _wait(pilot)
+        assert not app.voice.paused and app.voice.said == ["One two."]   # same sentence, carried on
+
+    _run(tmp_path, _cfg(), script)
+
+
+def test_escape_pauses_and_resumes_the_sentence(tmp_path):
+    async def script(app, pilot):
+        await _wait(pilot)
         await pilot.press("escape")
-        await pilot.pause()
-        said, stops = len(app.voice.said), app.voice.stops
-        await asyncio.sleep(0.8)
-        await pilot.pause()
-        assert len(app.voice.said) == said and app.voice.stops > stops - 1
+        await _wait(pilot)
+        assert app.voice.paused and app.voice.talking          # held, not cut off
+        await pilot.press("escape")
+        await _wait(pilot)
+        assert not app.voice.paused
 
     _run(tmp_path, _cfg(), script)
 
@@ -168,24 +208,31 @@ def test_pacing_math():
     assert tts.target_wpm("25", 40) == 50
     assert tts.target_wpm("speech", 40) == tts.SPEECH_WPM
     assert tts.target_wpm("match", 0) == tts.MIN_WPM
-    assert tts.word_seconds("four", 60) == 1.0          # 5 chars incl. space = 1 word = 1 s at 60 wpm
-    assert tts.engine_rate(60) == 0 and tts.engine_rate(300) == 10
+    assert tts.speed_factor(150) == 1.0 and tts.speed_factor(20) == tts.SLOWEST and tts.speed_factor(900) == tts.FASTEST
+    assert tts.windows_rate(150) == 0 and tts.windows_rate(20) == -10 and tts.windows_rate(900) == 7
+    assert tts._scale(30) == 2.0 and tts._scale(150) == 1.0
 
 
-def test_piper_length_scale_only_speeds_up_past_speech_pace():
-    assert tts.length_scale(40) == 1.0
-    assert tts.length_scale(300) == 0.5
-    assert 0.5 < tts.length_scale(200) < 1.0
+def test_speech_chunks_are_sentences_or_short_phrases():
+    text = "Hi there. Ok? \"Yes!\" she said\nnext line " + " ".join(f"w{i}" for i in range(15))
+    chunks = [text[a:b] for a, b in tts.speech_chunks(text)]
+    assert chunks[:4] == ["Hi there.", "Ok?", '"Yes!"', "she said"]
+    assert chunks[4].startswith("next line w0") and len(chunks[4].split()) == tts.CHUNK_MAX_WORDS
+    assert chunks[5] == "w10 w11 w12 w13 w14"
+    assert tts.speech_chunks("   ") == []
 
 
-def test_piper_speaker_downloads_once_reports_status_and_speaks(tmp_path, monkeypatch):
-    # no network or audio device: fake the download, the voice model and the player
-    import sys, types, time
-    downloads, played = [], []
+def test_piper_speaker_downloads_once_caches_and_pauses_mid_sentence(tmp_path, monkeypatch):
+    # no network or audio device: fake the download, the voice model and the audio stream
+    import sys, types
+    import numpy
+    downloads, synthesised, streams = [], [], []
 
     class FakeVoice:
         def synthesize(self, text, config=None):
-            yield types.SimpleNamespace(audio_int16_bytes=b"\0\0" * 10, sample_rate=22050)
+            synthesised.append(text)
+            yield types.SimpleNamespace(audio_int16_bytes=numpy.arange(10, dtype=numpy.int16).tobytes(),
+                                        sample_rate=22050)
 
     def fake_download(name, folder):
         downloads.append(name)
@@ -193,19 +240,41 @@ def test_piper_speaker_downloads_once_reports_status_and_speaks(tmp_path, monkey
         (folder / f"{name}.onnx").write_bytes(b"model")
         return name
 
+    class FakeStream:
+        def __init__(self, samplerate, channels, dtype, callback):
+            self.callback = callback
+            streams.append(self)
+
+        def start(self): pass
+        def close(self): pass
+
     monkeypatch.setitem(sys.modules, "piper_tts", types.SimpleNamespace(
         PiperVoice=types.SimpleNamespace(load=lambda path: FakeVoice()), SynthesisConfig=lambda **kw: kw))
     monkeypatch.setitem(sys.modules, "piper_tts.download_voices", types.SimpleNamespace(download_voice=fake_download))
-    monkeypatch.setitem(sys.modules, "sounddevice", types.SimpleNamespace(
-        play=lambda audio, rate: played.append(rate), stop=lambda: None))
+    monkeypatch.setitem(sys.modules, "sounddevice", types.SimpleNamespace(OutputStream=FakeStream))
 
     speaker = tts.PiperSpeaker(voice_dir=tmp_path)
     assert speaker.available
     speaker.set_language("es")
-    speaker.say("hola", 60)
+    speaker.prepare(["hola amigo."], 60)
+    speaker.speak("hola amigo.", 60)
     for _ in range(100):
-        if played:
+        if streams:
             break
         time.sleep(0.02)
+    assert downloads == ["es_ES-davefx-medium"] and speaker.status == ""
+    assert synthesised.count("hola amigo.") == 1              # prepared once, then played from the cache
+
+    out = numpy.zeros((4, 1), dtype=numpy.int16)
+    play = streams[0].callback
+    play(out, 4, None, None)
+    assert out[:, 0].tolist() == [0, 1, 2, 3] and speaker.busy()
+    speaker.pause()
+    play(out, 4, None, None)
+    assert out[:, 0].tolist() == [0, 0, 0, 0]                # silence while paused…
+    speaker.resume()
+    play(out, 4, None, None)
+    assert out[:, 0].tolist() == [4, 5, 6, 7]                # …and it carries on from the same sample
+    play(out, 4, None, None)
+    assert out[:, 0].tolist() == [8, 9, 0, 0] and not speaker.busy()
     speaker.close()
-    assert downloads == ["es_ES-davefx-medium"] and played == [22050] and speaker.status == ""

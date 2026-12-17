@@ -50,7 +50,11 @@ class MutedVoice:
     def set_language(self, language, voice=""): pass
     def use_voice(self, name): pass
     def preview(self, name, text): pass
-    def say(self, word, wpm): pass
+    def speak(self, text, wpm): pass
+    def prepare(self, texts, wpm): pass
+    def busy(self): return False
+    def pause(self): pass
+    def resume(self): pass
     def stop(self): pass
     def close(self): pass
 

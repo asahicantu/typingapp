@@ -10,7 +10,7 @@ Commands:
     list [--lang es|all]    the voice catalogue; ✓ = downloaded, ● = default for its language
     download NAME...        download voices now (e.g. es_MX-ald-x_low)
     say TEXT [--voice NAME | --lang es] [--wpm 60]
-                            speak TEXT one word at a time at a typing pace, like a lesson does
+                            read TEXT a sentence at a time at a typing pace, like a lesson does
 
 Examples:
     python tools/voice.py list --lang no
@@ -82,9 +82,13 @@ def cmd_say(args) -> None:
         wait_for(speaker, speaker._current)
     else:
         time.sleep(3)                       # the Windows voice's PowerShell takes a few seconds to start
-    for word in args.text.split():         # the same scheduling a lesson uses: one word per slot
-        speaker.say(word, args.wpm)
-        time.sleep(tts.word_seconds(word, args.wpm))
+    pieces = [args.text[a:b] for a, b in tts.speech_chunks(args.text)]
+    for i, piece in enumerate(pieces):      # the same way a lesson reads: a sentence at a time
+        speaker.prepare(pieces[i + 1:i + 3], args.wpm)
+        speaker.speak(piece, args.wpm)
+        time.sleep(0.3)
+        while speaker.busy():
+            time.sleep(0.05)
     time.sleep(1)
     speaker.close()
 
@@ -99,7 +103,7 @@ def main() -> None:
     p = commands.add_parser("download", help="download Piper voices by name")
     p.add_argument("names", nargs="+", metavar="NAME")
     p.set_defaults(run=cmd_download)
-    p = commands.add_parser("say", help="speak text word by word at a typing pace")
+    p = commands.add_parser("say", help="read text a sentence at a time at a typing pace")
     p.add_argument("text")
     p.add_argument("--lang", default="en", choices=["en", "es", "fr", "no"])
     p.add_argument("--voice", default="", help="a Piper voice name (default: the language's default voice)")
