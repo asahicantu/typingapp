@@ -18,27 +18,27 @@ TEXT = "One two. Three four. Five six. Seven eight."
 
 
 class FakeSpeaker:
-    """Records what the lesson asks for. A sentence counts as "being spoken" until the test
-    sets `talking = False`, so tests decide exactly when a sentence ends."""
+    """Records what the lesson asks the voice to do."""
     available = True
     status = ""
 
     def __init__(self):
         self.said, self.prepared, self.language, self.voice = [], [], None, None
-        self.talking = self.paused = False
+        self.allowed = 0
+        self.paused = False
 
     def set_language(self, language, voice=""):
         self.language, self.voice = language, voice
 
-    def speak(self, text, wpm):
+    def speak(self, text, wpm, words=None):
         self.said.append(text)
-        self.talking = True
+        self.allowed = words
+
+    def allow(self, words):
+        self.allowed = words
 
     def prepare(self, texts, wpm):
         self.prepared.extend(texts)
-
-    def busy(self):
-        return self.talking
 
     def pause(self):
         self.paused = True
@@ -47,7 +47,7 @@ class FakeSpeaker:
         self.paused = False
 
     def stop(self):
-        self.talking = False
+        pass
 
 
 def _make_app(storage, cfg, screen):
@@ -85,8 +85,8 @@ def _run(tmp_path, cfg, script, screen=None):
 
 
 def _cfg(**kw):
-    return AppConfig(content_type="custom", key_sounds=False, read_aloud=True, voice_pace="speech",
-                     language="es", **kw)
+    kw.setdefault("voice_pace", "speech")
+    return AppConfig(content_type="custom", key_sounds=False, read_aloud=True, language="es", **kw)
 
 
 async def _wait(pilot, seconds=0.4):
@@ -94,53 +94,55 @@ async def _wait(pilot, seconds=0.4):
     await pilot.pause()
 
 
-def test_voice_reads_whole_sentences_at_most_one_ahead_and_prepares_the_next(tmp_path):
+def test_voice_says_the_word_you_are_on_and_waits_for_you(tmp_path):
     async def script(app, pilot):
         await _wait(pilot)
         assert app.voice.said == ["One two."] and app.voice.language == "es"
+        assert app.voice.allowed == 1                              # "One": the word you're about to type
         assert app.voice.prepared[:2] == ["Three four.", "Five six."]   # synthesised in advance
-        app.voice.talking = False                  # the first sentence ends
         await _wait(pilot)
-        assert app.voice.said == ["One two.", "Three four."]
-        app.voice.talking = False
-        await _wait(pilot)                         # two ahead of a cursor that hasn't moved: waits
-        assert app.voice.said == ["One two.", "Three four."]
+        assert app.voice.allowed == 1                              # you haven't typed: it holds
+        await pilot.press(*"One ")
+        assert app.voice.allowed == 2                              # the space released "two." at once
+        await pilot.press(*"two. ")
+        assert app.voice.said == ["One two.", "Three four."]       # new sentence the moment you start it
+        assert app.voice.allowed == 1
 
-    _run(tmp_path, _cfg(), script)
+    _run(tmp_path, _cfg(voice_pace="match"), script)
+
+
+def test_pace_setting_is_how_far_ahead_the_voice_may_speak(tmp_path):
+    async def script(app, pilot):
+        await _wait(pilot)
+        assert app.voice.allowed == 3                              # the word you're on + 2
+
+    _run(tmp_path, _cfg(voice_pace="25"), script)
+
+
+def test_speech_pace_lets_the_whole_sentence_through(tmp_path):
+    async def script(app, pilot):
+        await _wait(pilot)
+        assert app.voice.allowed is None
+
+    _run(tmp_path, _cfg(voice_pace="speech"), script)
 
 
 def test_voice_skips_sentences_already_typed(tmp_path):
     async def script(app, pilot):
         await _wait(pilot)
         app.screen._scorer.position = TEXT.index("Five")      # the typist jumps ahead of the voice
-        app.voice.talking = False
         await _wait(pilot)
         assert app.voice.said == ["One two.", "Five six."]
 
     _run(tmp_path, _cfg(), script)
 
 
-def test_voice_pauses_when_you_stop_typing_and_resumes_when_you_type(tmp_path):
-    async def script(app, pilot):
-        await _wait(pilot)
-        app.screen._last_key_time = time.monotonic() - 10    # no key for 10 s
-        await _wait(pilot)
-        assert app.voice.paused and "paused" in str(app.screen.query_one("#voice-val").render())
-        await pilot.press("O")
-        await _wait(pilot)
-        assert not app.voice.paused and app.voice.said == ["One two."]   # same sentence, carried on
-
-    _run(tmp_path, _cfg(), script)
-
-
-def test_escape_pauses_and_resumes_the_sentence(tmp_path):
+def test_escape_pauses_and_resumes_the_voice(tmp_path):
     async def script(app, pilot):
         await _wait(pilot)
         await pilot.press("escape")
-        await _wait(pilot)
-        assert app.voice.paused and app.voice.talking          # held, not cut off
+        assert app.voice.paused
         await pilot.press("escape")
-        await _wait(pilot)
         assert not app.voice.paused
 
     _run(tmp_path, _cfg(), script)
@@ -209,8 +211,20 @@ def test_pacing_math():
     assert tts.target_wpm("speech", 40) == tts.SPEECH_WPM
     assert tts.target_wpm("match", 0) == tts.MIN_WPM
     assert tts.speed_factor(150) == 1.0 and tts.speed_factor(20) == tts.SLOWEST and tts.speed_factor(900) == tts.FASTEST
-    assert tts.windows_rate(150) == 0 and tts.windows_rate(20) == -10 and tts.windows_rate(900) == 7
-    assert tts._scale(30) == 2.0 and tts._scale(150) == 1.0
+    assert tts.windows_rate(150) == 0 and tts.windows_rate(900) == 7
+    assert tts._scale(150) == 1.0
+    assert [tts.lead_words(p) for p in ("match", "10", "25", "speech")] == [0, 1, 2, None]
+
+
+def test_word_ends_land_in_the_gaps_between_words():
+    import numpy
+    rate = 1000                                            # 10-sample frames
+    sound, gap = numpy.full(100, 5000, numpy.int16), numpy.zeros(30, numpy.int16)
+    # silence, "ab" (100), gap, "abcd" (100: spoken fast), gap, "ab" (100), silence
+    audio = numpy.concatenate([gap, sound, gap, sound, gap, sound, gap])
+    ends = tts.word_ends("ab abcd ab", "ab abcd ab", audio, rate)
+    assert 130 <= ends[0] <= 160 and 260 <= ends[1] <= 290 and ends[2] == len(audio)
+    assert tts.word_ends("one two", "x", audio, rate)[-1] == len(audio)   # counts differ: still one per word
 
 
 def test_speech_chunks_are_sentences_or_short_phrases():
@@ -232,7 +246,7 @@ def test_piper_speaker_downloads_once_caches_and_pauses_mid_sentence(tmp_path, m
         def synthesize(self, text, config=None):
             synthesised.append(text)
             yield types.SimpleNamespace(audio_int16_bytes=numpy.arange(10, dtype=numpy.int16).tobytes(),
-                                        sample_rate=22050)
+                                        sample_rate=22050, phonemes=list("ola amigo"))
 
     def fake_download(name, folder):
         downloads.append(name)
@@ -257,7 +271,7 @@ def test_piper_speaker_downloads_once_caches_and_pauses_mid_sentence(tmp_path, m
     assert speaker.available
     speaker.set_language("es")
     speaker.prepare(["hola amigo."], 60)
-    speaker.speak("hola amigo.", 60)
+    speaker.speak("hola amigo.", 60, words=None)
     for _ in range(100):
         if streams:
             break
@@ -275,6 +289,12 @@ def test_piper_speaker_downloads_once_caches_and_pauses_mid_sentence(tmp_path, m
     speaker.resume()
     play(out, 4, None, None)
     assert out[:, 0].tolist() == [4, 5, 6, 7]                # …and it carries on from the same sample
+    speaker._player.limit = 9                               # the gate: no further than sample 9
     play(out, 4, None, None)
-    assert out[:, 0].tolist() == [8, 9, 0, 0] and not speaker.busy()
+    assert out[:, 0].tolist() == [8, 0, 0, 0] and not speaker.busy()
+    play(out, 4, None, None)
+    assert out[:, 0].tolist() == [0, 0, 0, 0]                # holds at the gate…
+    speaker.allow(None)
+    play(out, 4, None, None)
+    assert out[:, 0].tolist() == [9, 0, 0, 0]                # …until it's let through
     speaker.close()

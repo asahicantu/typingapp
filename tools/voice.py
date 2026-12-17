@@ -89,6 +89,8 @@ def cmd_say(args) -> None:
         time.sleep(0.3)
         while speaker.busy():
             time.sleep(0.05)
+    if not isinstance(speaker, tts.PiperSpeaker):
+        time.sleep(len(args.text) / 12)     # the Windows voice can't say when it's done; roughly its length
     time.sleep(1)
     speaker.close()
 

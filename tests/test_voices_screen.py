@@ -36,7 +36,19 @@ class FakePiper:
     def set_language(self, language, voice=""):
         self.languages.append((language, voice))
 
-    def say(self, word, wpm):
+    def speak(self, text, wpm, words=None):
+        pass
+
+    def allow(self, words):
+        pass
+
+    def prepare(self, texts, wpm):
+        pass
+
+    def pause(self):
+        pass
+
+    def resume(self):
         pass
 
     def stop(self):

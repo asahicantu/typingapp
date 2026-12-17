@@ -1,19 +1,21 @@
-"""Read-aloud voice for lessons: reads the lesson text aloud, sentence by sentence, at a pace
-tied to your typing, and holds still when you stop.
+"""Read-aloud voice for lessons: says the text as you type it, following your rhythm.
 
-How a lesson uses it (see LessonScreen._voice_step): the text is cut into speech_chunks()
-(sentences, or ~12-word phrases where there's no punctuation). The voice speaks one chunk at a
-time, at most one chunk ahead of your cursor, and is paused mid-sentence when you stop typing
-or press Esc, then resumed from the same spot. The next chunks are synthesised in advance and
-cached, so a new sentence starts without a gap.
+How a lesson uses it (see LessonScreen._voice_sync): the text is cut into speech_chunks()
+(sentences, or ~12-word phrases where there's no punctuation). The sentence you're typing is
+synthesised in one piece, so it sounds natural, and cached along with the next two. Playback is
+*gated* by your cursor: the voice may only play up to the end of the word you're about to type
+(plus a lead of 0-2 words, or the whole sentence, from the voice pace setting). Every keystroke
+moves the gate, so the voice says each word as you reach it, holds still when you stop, and
+jumps to the next sentence the moment you start it.
 
-Two engines with one interface — available, status, set_language, prepare(texts, wpm),
-speak(text, wpm), busy(), pause(), resume(), stop(), close() — both never raise:
+Two engines with one interface: available, status, set_language, prepare(texts, wpm),
+speak(text, wpm, words), allow(words), pause(), resume(), stop(), close(). Both never raise.
 
 - PiperSpeaker: Piper, an open-source offline neural voice (optional `voice` extra:
-  piper-tts + sounddevice), the same on every OS. Plays through one continuous audio
-  stream it feeds itself, which is what makes pausing mid-sentence exact.
-- WindowsSpeaker: Windows' built-in System.Speech, the fallback when Piper isn't installed.
+  piper-tts + sounddevice), the same on every OS. It feeds one continuous audio stream itself,
+  which is what lets it stop at a word boundary and carry on from the exact sample.
+- WindowsSpeaker: Windows' built-in System.Speech, the fallback when Piper isn't installed. It
+  can't gate audio, so it says each released word separately (choppier, same rhythm).
 
 make_speaker() picks Piper when it's installed."""
 from __future__ import annotations
@@ -34,24 +36,64 @@ STANDARD_WORD_CHARS = 5          # "words per minute" counts 5 characters (incl.
 MIN_WPM = 10.0
 DEFAULT_WPM = 30.0               # before there's any typing to measure
 SPEECH_WPM = 150.0               # ordinary conversational speech, and roughly both engines' normal rate
-SLOWEST, FASTEST = 0.5, 1.6      # how far a voice may be slowed/sped up before it sounds broken
+SLOWEST, FASTEST = 0.7, 1.6      # how far a voice may be slowed/sped up before it sounds broken
 CHUNK_MAX_WORDS = 12
-PACES = {                        # Settings value -> label; see target_wpm()
-    "match": "match my speed",
-    "10": "10% faster than me",
-    "25": "25% faster than me",
-    "speech": "speech pace (150 wpm)",
+PACES = {                        # Settings value -> label; see lead_words() and target_wpm()
+    "match": "say the word I'm typing",
+    "10": "one word ahead of me",
+    "25": "two words ahead of me",
+    "speech": "whole sentence, speech pace",
 }
 _SENTENCE_END_RE = re.compile(r"[.!?…:;]+[\"'”’)\]]*(?=\s|$)|\n")
 _WORD_RE = re.compile(r"\S+")
 
 
 def target_wpm(pace: str, typing_wpm: float) -> float:
-    """The voice's pace: your own speed, a little ahead of it, or plain speech pace."""
+    """How fast to say each word: near your own speed, or plain speech pace."""
     if pace == "speech":
         return SPEECH_WPM
     push = {"10": 1.10, "25": 1.25}.get(pace, 1.0)
     return max(typing_wpm, MIN_WPM) * push
+
+
+def lead_words(pace: str) -> int | None:
+    """How many words past the one you're on the voice may say; None = the whole sentence."""
+    return {"match": 0, "10": 1, "25": 2}.get(pace)
+
+
+def word_ends(text: str, phonemes: str, audio, rate: int) -> list[int]:
+    """Estimated sample index where each word of `text` ends in `audio`.
+
+    Piper's published voices don't report timings, but it does give the sentence's phonemes,
+    space-separated per word. A word's share of the phonemes is a fair guess at its share of the
+    audio; each guess is then moved to the quietest 10 ms within 120 ms of it, which is where the
+    gap between two words usually is. Falls back to character shares if the word counts differ
+    (numbers, for instance, can turn into several spoken words)."""
+    import numpy
+    words = text.split()
+    units = phonemes.split()
+    if len(units) != len(words):
+        units = words
+    frame = max(1, rate // 100)
+    energy = numpy.abs(audio[:len(audio) // frame * frame].astype(numpy.int32)).reshape(-1, frame).mean(axis=1)
+    if not len(energy):
+        return [len(audio)] * len(words)
+    voiced = numpy.flatnonzero(energy > energy.max() * 0.1)     # skip the silence before and after
+    first, last = (int(voiced[0]), int(voiced[-1]) + 1) if len(voiced) else (0, len(energy))
+    total = sum(len(u) for u in units) or 1
+    guesses, done = [], 0
+    for unit in units[:-1]:
+        done += len(unit)
+        guesses.append(first + round(done / total * (last - first)))
+    ends = []
+    for i, guess in enumerate(guesses):
+        # look up to 120 ms either side, but never past halfway to the neighbouring guesses
+        before = guess - (guesses[i - 1] if i else first)
+        after = (guesses[i + 1] if i + 1 < len(guesses) else last) - guess
+        lo, hi = guess - min(12, before // 2), guess + min(12, after // 2) + 1
+        quietest = lo + int(numpy.argmin(energy[lo:hi]))
+        ends.append(max(quietest * frame, ends[-1] if ends else 0))
+    return ends + [len(audio)]
 
 
 def speed_factor(wpm: float) -> float:
@@ -104,17 +146,17 @@ def windows_rate(wpm: float) -> int:
 
 
 class WindowsSpeaker:
-    """Fallback voice. System.Speech gives no "finished" signal back through stdin, so busy()
-    estimates the end from the text length and the speaking rate.
-    shortcut: estimated sentence end, may be off by a fraction of a second; read SpeakCompleted events back over stdout if that matters."""
+    """Fallback voice. System.Speech plays what it's given, so instead of gating one sentence's
+    audio it says each word as it's released: the same rhythm, but choppier than Piper."""
     status = ""
 
     def __init__(self) -> None:
         self.available = sys.platform == "win32" and shutil.which("powershell") is not None
         self._proc: subprocess.Popen | None = None
         self._language = ""
-        self._ends_at = 0.0           # estimated monotonic time the current sentence finishes
-        self._paused_at: float | None = None
+        self._words: list[str] = []
+        self._said = 0
+        self._rate = 0
 
     def _send(self, line: str) -> None:
         if not self.available:
@@ -145,29 +187,28 @@ class WindowsSpeaker:
     def prepare(self, texts: list[str], wpm: float) -> None:
         pass                          # System.Speech synthesises on the fly; nothing to cache
 
-    def speak(self, text: str, wpm: float) -> None:
-        self.resume()
-        rate = windows_rate(wpm)
-        self._send(f"say\t{rate}\t{text}")
-        words = len(text) / STANDARD_WORD_CHARS
-        self._ends_at = time.monotonic() + words / (SPEECH_WPM * 1.07 ** rate) * 60
+    def speak(self, text: str, wpm: float, words: int | None = None) -> None:
+        self.stop()
+        self._words, self._said, self._rate = text.split(), 0, windows_rate(wpm)
+        self.allow(words)
+
+    def allow(self, words: int | None) -> None:
+        upto = len(self._words) if words is None else min(words, len(self._words))
+        if upto > self._said:
+            self._send(f"say\t{self._rate}\t{' '.join(self._words[self._said:upto])}")
+            self._said = upto
 
     def busy(self) -> bool:
-        return self._paused_at is not None or time.monotonic() < self._ends_at
+        return False                  # not knowable over stdin; only tools/voice.py asks
 
     def pause(self) -> None:
-        if self._paused_at is None and self.busy():
-            self._paused_at = time.monotonic()
-            self._send("pause")
+        self._send("pause")
 
     def resume(self) -> None:
-        if self._paused_at is not None:
-            self._ends_at += time.monotonic() - self._paused_at
-            self._paused_at = None
-            self._send("resume")
+        self._send("resume")
 
     def stop(self) -> None:
-        self._ends_at, self._paused_at = 0.0, None
+        self._words, self._said = [], 0
         if self._proc is not None:
             self._send("stop")
 
@@ -259,11 +300,12 @@ class _Player:
         self._lock = threading.Lock()
         self._audio = None            # numpy int16 array of the sentence being played
         self._pos = 0
+        self.limit = 0                # sample index playback may not pass (the gate)
         self._stream = None
         self._rate = 0
         self.paused = False
 
-    def play(self, audio, rate: int) -> None:
+    def play(self, audio, rate: int, limit: int) -> None:
         import sounddevice
         with self._lock:
             if self._stream is None or rate != self._rate:
@@ -273,23 +315,24 @@ class _Player:
                                                         callback=self._fill)
                 self._stream.start()
                 self._rate = rate
-            self._audio, self._pos = audio, 0
+            self._audio, self._pos, self.limit = audio, 0, limit
 
     def _fill(self, outdata, frames, _time, _status) -> None:     # runs on the audio thread
         with self._lock:
             if self.paused or self._audio is None:
                 outdata.fill(0)
                 return
-            chunk = self._audio[self._pos:self._pos + frames]
+            chunk = self._audio[self._pos:min(self._pos + frames, self.limit)]
             outdata[:len(chunk), 0] = chunk
             outdata[len(chunk):] = 0
-            self._pos += frames
+            self._pos += len(chunk)
             if self._pos >= len(self._audio):
                 self._audio = None
 
     def busy(self) -> bool:
+        """Still sounding: there's audio left before the gate."""
         with self._lock:
-            return self._audio is not None
+            return self._audio is not None and self._pos < self.limit
 
     def clear(self) -> None:
         with self._lock:
@@ -305,7 +348,7 @@ class _Player:
 class PiperSpeaker:
     """Downloading, loading and synthesising happen on one worker thread fed by a priority
     queue (load, then speak, then prepare), so the UI never waits; `status` tells the screens
-    what the voice is doing. Synthesised sentences are cached per (voice, text, speed)."""
+    what the voice is doing. Synthesised sentences are cached per (voice, text)."""
 
     CACHE_SIZE = 32
 
@@ -321,6 +364,8 @@ class PiperSpeaker:
         self._thread: threading.Thread | None = None
         self._player = _Player()
         self._speak_pending = False
+        self._speaking: tuple | None = None   # (audio, rate, word_ends) of the sentence being said
+        self._allowed: int | None = 0
 
     def _put(self, priority: int, item: tuple) -> None:
         if not self.available:
@@ -342,13 +387,29 @@ class PiperSpeaker:
 
     def prepare(self, texts: list[str], wpm: float) -> None:
         for text in texts:
-            if (self._current, text, _scale(wpm)) not in self._cache:
+            if (self._current, text) not in self._cache:
                 self._put(2, ("synth", text, _scale(wpm)))
 
-    def speak(self, text: str, wpm: float) -> None:
+    def speak(self, text: str, wpm: float, words: int | None = None) -> None:
+        """Start `text`, letting through its first `words` words (None = all of it)."""
+        self._drop_queued(keep_load=True)
+        self._speaking, self._allowed = None, words
+        self._player.clear()
         self._speak_pending = True
         self._player.paused = False
         self._put(1, ("speak", text, _scale(wpm)))
+
+    def allow(self, words: int | None) -> None:
+        """Let the voice go on to the end of word number `words` of the sentence (None = all)."""
+        self._allowed = words
+        if self._speaking is not None:
+            self._player.limit = self._gate(self._speaking)
+
+    def _gate(self, speaking: tuple) -> int:
+        audio, _, ends = speaking
+        if self._allowed is None:
+            return len(audio)
+        return ends[min(self._allowed, len(ends)) - 1] if self._allowed > 0 else 0
 
     def preview(self, name: str, text: str) -> None:
         self.stop()
@@ -367,6 +428,7 @@ class PiperSpeaker:
     def stop(self) -> None:
         self._drop_queued(keep_load=True)
         self._speak_pending = False
+        self._speaking = None
         self._player.clear()
         self._player.paused = False
 
@@ -398,9 +460,10 @@ class PiperSpeaker:
                 elif item[0] == "synth":
                     self._synth(item[1], item[2])
                 elif item[0] == "speak":
-                    audio = self._synth(item[1], item[2])
-                    if audio is not None and self._speak_pending:
-                        self._player.play(*audio)
+                    speaking = self._synth(item[1], item[2])
+                    if speaking is not None and self._speak_pending:
+                        self._speaking = speaking
+                        self._player.play(speaking[0], speaking[1], self._gate(speaking))
                     self._speak_pending = False
             except Exception as error:   # a bad voice file or audio device must not kill the thread
                 self._speak_pending = False
@@ -425,9 +488,9 @@ class PiperSpeaker:
         self.status = ""
 
     def _synth(self, text: str, scale: float):
-        """(audio, sample_rate) for `text` with the current voice, from the cache when possible;
-        None while the voice is still loading."""
-        key = (self._current, text, scale)
+        """(audio, sample_rate, word_ends) for `text` with the current voice, from the cache when
+        possible; None while the voice is still loading."""
+        key = (self._current, text)      # not the speed: a slightly different pace mustn't miss the cache
         if key in self._cache:
             self._cache.move_to_end(key)
             return self._cache[key]
@@ -441,7 +504,9 @@ class PiperSpeaker:
         if not chunks:
             return None
         audio = numpy.frombuffer(b"".join(c.audio_int16_bytes for c in chunks), dtype=numpy.int16)
-        self._cache[key] = (audio, chunks[0].sample_rate)
+        phonemes = " ".join("".join(c.phonemes) for c in chunks)
+        rate = chunks[0].sample_rate
+        self._cache[key] = (audio, rate, word_ends(text, phonemes, audio, rate))
         while len(self._cache) > self.CACHE_SIZE:
             self._cache.popitem(last=False)
         return self._cache[key]

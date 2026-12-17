@@ -1,7 +1,6 @@
 from __future__ import annotations
 import datetime
 import re
-import time
 from textual import work
 from textual.markup import escape
 from textual.app import ComposeResult
@@ -23,15 +22,13 @@ from typingapp.config import save_config
 from typingapp.screens._ui import keys, trail
 from typingapp.engine.book_sources import source_for
 from typingapp.engine.book_text import CONTENT_TYPE_LABELS
-from typingapp.engine.tts import target_wpm, speech_chunks, DEFAULT_WPM
+from typingapp.engine.tts import PACES, lead_words, target_wpm, speech_chunks, DEFAULT_WPM
 from typingapp.screens.finger_guide import render as render_finger_guide
 
 BOOK_PROGRESS_PERSIST_TICKS = 80  # ~20s at the 0.25s tick interval
 BOOK_LEAD_IN_WORDS = 3
 VOICE_START_DELAY_SECONDS = 1.0
-VOICE_MAX_LEAD_SENTENCES = 1    # the voice waits rather than start a sentence further ahead than this
-VOICE_IDLE_SECONDS = 3.0        # stop typing this long and the voice pauses mid-sentence
-VOICE_POLL_SECONDS = 0.25
+VOICE_POLL_SECONDS = 0.25       # keystrokes move the voice at once; this only catches up on the rest
 LANGUAGE_NAMES = {"en": "English", "es": "Spanish", "fr": "French", "no": "Norwegian"}
 WORD_RE = re.compile(r"\S+")
 CURSOR = "[b $background on $accent]"  # an amber block: "you are here", not "you made an error"
@@ -75,12 +72,10 @@ class LessonScreen(Screen):
         self._dictionary_word_key = ""
         self._dictionary_definition_markup = ""
         self._voice_timer: Timer | None = None
-        self._voice_pos = 0             # text offset where the last sentence handed to the voice ends
+        self._voice_chunk: tuple[int, int] | None = None   # the sentence the voice is on
         self._voice_wpm = 0.0
         self._voice_chunks: list[tuple[int, int]] = []
         self._voice_chunks_len = -1     # len(target) _voice_chunks was computed for (books grow)
-        self._voice_idle = False
-        self._last_key_time: float | None = None
         self._recent_wpm = DEFAULT_WPM
         self._paused_for_voices = False
 
@@ -219,7 +214,7 @@ class LessonScreen(Screen):
 
     def _start_voice(self) -> None:
         self._stop_voice()
-        self._voice_pos, self._voice_chunks_len, self._last_key_time = 0, -1, None
+        self._voice_chunk, self._voice_chunks_len, self._voice_wpm = None, -1, 0.0
         speaker = self._speaker()
         if speaker is None or self._scorer is None:
             return
@@ -252,40 +247,38 @@ class LessonScreen(Screen):
             self._voice_chunks, self._voice_chunks_len = speech_chunks(s.target), len(s.target)
         return self._voice_chunks
 
-    def _voice_sentences_ahead(self) -> int:
-        """How many sentences the voice has started beyond the one you're typing."""
-        s = self._scorer
-        if s is None:
-            return 0
-        return sum(1 for start, _ in self._chunks() if s.position < start < self._voice_pos)
-
     def _voice_step(self) -> None:
-        """Runs every VOICE_POLL_SECONDS while read-aloud is on. Pauses the voice mid-sentence
-        while the lesson is paused or you've stopped typing, resumes it when you type again,
-        and when a sentence is finished starts the next one: never one you've already typed,
-        and never more than VOICE_MAX_LEAD_SENTENCES ahead of you."""
+        """Polls while read-aloud is on: keeps the voice in step even without keystrokes
+        (after a page jump, when a book's text grows) and refreshes the voice line."""
         self._voice_timer = None
-        speaker, s = self._speaker(), self._scorer
-        if speaker is None or s is None or (s.is_complete and not self._book_id):
+        if self._speaker() is None or self._scorer is None:
             return
         self._voice_timer = self.set_timer(VOICE_POLL_SECONDS, self._voice_step)
-        idle_for = 0.0 if self._last_key_time is None else time.monotonic() - self._last_key_time
-        self._voice_idle = self._paused or idle_for >= VOICE_IDLE_SECONDS
+        self._voice_sync()
         self._update_voice_label()
-        if self._voice_idle:
-            speaker.pause()
+
+    def _voice_sync(self) -> None:
+        """Point the voice at the sentence you're typing and let it say up to the word you're
+        about to type (plus the pace setting's lead). Starting a new sentence switches the voice
+        to it at once, so it never lags behind you or runs on ahead."""
+        speaker, s = self._speaker(), self._scorer
+        if speaker is None or s is None or self._paused:
             return
-        speaker.resume()
-        if speaker.busy():
-            return
-        upcoming = [(a, b) for a, b in self._chunks() if b > s.position and a >= self._voice_pos]
-        if not upcoming or self._voice_sentences_ahead() >= VOICE_MAX_LEAD_SENTENCES:
-            return                       # caught up with you, or at the end (a book may grow)
-        self._voice_wpm = target_wpm(self.app.config.voice_pace, self._typing_wpm())   # type: ignore[attr-defined]
-        start, end = upcoming[0]
-        speaker.speak(s.target[start:end], self._voice_wpm)
-        speaker.prepare([s.target[a:b] for a, b in upcoming[1:3]], self._voice_wpm)   # no gap next time
-        self._voice_pos = end
+        chunk = next(((a, b) for a, b in self._chunks() if b > s.position), None)
+        if chunk is None:
+            return                       # past the last sentence (a book may grow)
+        start, end = chunk
+        reached = sum(1 for m in WORD_RE.finditer(s.target, start, end) if m.start() <= s.position)
+        lead = lead_words(self.app.config.voice_pace)       # type: ignore[attr-defined]
+        words = None if lead is None else reached + lead
+        if chunk != self._voice_chunk:
+            self._voice_chunk = chunk
+            self._voice_wpm = target_wpm(self.app.config.voice_pace, self._typing_wpm())   # type: ignore[attr-defined]
+            speaker.speak(s.target[start:end], self._voice_wpm, words)
+            later = [(a, b) for a, b in self._chunks() if a >= end][:2]
+            speaker.prepare([s.target[a:b] for a, b in later], self._voice_wpm)   # no gap next time
+        else:
+            speaker.allow(words)
 
     def _update_voice_label(self) -> None:
         label = self.query_one("#voice-val", Label)
@@ -293,15 +286,11 @@ class LessonScreen(Screen):
         if speaker is not None and speaker.status:
             label.update(f"🔊 {speaker.status}")      # e.g. downloading the voice on first use
             return
-        if speaker is None or self._scorer is None or not self._voice_wpm:
+        if speaker is None or self._scorer is None or self._voice_chunk is None:
             label.update("")
             return
-        if self._voice_idle:
-            label.update("🔊 voice paused, it carries on when you type")
-            return
-        ahead = self._voice_sentences_ahead()
-        label.update(f"🔊 voice {self._voice_wpm:.0f} wpm · "
-                     + ("one sentence ahead of you" if ahead else "reading what you're typing"))
+        pace = PACES.get(self.app.config.voice_pace, "")       # type: ignore[attr-defined]
+        label.update("🔊 voice paused" if self._paused else f"🔊 voice: {pace}")
 
     def action_toggle_read_aloud(self) -> None:
         app = self.app          # type: ignore[attr-defined]
@@ -654,10 +643,10 @@ class LessonScreen(Screen):
         # control chars (e.g. Escape's "\x1b") belong to bindings, not to the typed text
         if key is None or len(key) != 1 or not (key.isprintable() or key in "\n\t"):
             return
-        self._last_key_time = time.monotonic()
         event.prevent_default()
         event.stop()
         correct = self._scorer.process_key(key)
+        self._voice_sync()               # say the next word now, not at the next poll
         self._render_text()
         self._update_finger_hint_label()
         app = self.app          # type: ignore[attr-defined]
