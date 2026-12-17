@@ -32,10 +32,12 @@ def current_word_at(text: str, position: int) -> str:
         return ""
     if text[position].isspace():
         return ""
-    start = text.rfind(" ", 0, position) + 1
-    end = text.find(" ", position)
-    if end == -1:
-        end = len(text)
+    start = position
+    while start > 0 and not text[start - 1].isspace():
+        start -= 1
+    end = position
+    while end < len(text) and not text[end].isspace():
+        end += 1
     return text[start:end]
 
 def current_char_at(text: str, position: int) -> str:
@@ -115,11 +117,7 @@ class Scorer:
         return correct
 
     def _word_at(self, index: int) -> str:
-        start = self.target.rfind(" ", 0, index) + 1
-        end = self.target.find(" ", index)
-        if end == -1:
-            end = len(self.target)
-        return normalize_mistake_word(self.target[start:end])
+        return normalize_mistake_word(current_word_at(self.target, index))
 
     def top_mistaken_words(self, limit: int = 5) -> list[tuple[str, int]]:
         return sorted(self.word_errors.items(), key=lambda kv: kv[1], reverse=True)[:limit]

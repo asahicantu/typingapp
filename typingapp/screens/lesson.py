@@ -316,32 +316,39 @@ class LessonScreen(Screen):
         s = self._scorer
         target = s.target
         pos = s.position
-        typed = f"[bold green]{target[:pos]}[/]"
+        typed = f"[bold green]{escape(target[:pos])}[/]"
         cursor = ""
         rest = ""
         if pos < len(target):
-            cursor = f"[bold on red]{target[pos]}[/]"
+            cursor = self._cursor_markup(target[pos])
             rest = self._style_rest_with_mistake_highlight(target[pos+1:])
         display = self.query_one("#text-display", Static)
         display.update(typed + cursor + rest)
         self._scroll_to_cursor(pos, len(target))
 
+    @staticmethod
+    def _cursor_markup(char: str) -> str:
+        # a highlighted "\n" is invisible, so show a return glyph before the real line break
+        if char == "\n":
+            return "[bold on red]↵[/]\n"
+        return f"[bold on red]{escape(char)}[/]"
+
     def _style_rest_with_mistake_highlight(self, text: str) -> str:
         if not self._missed_words:
-            return f"[dim]{text}[/]"
+            return f"[dim]{escape(text)}[/]"
         parts: list[str] = []
         cursor = 0
         for match in WORD_RE.finditer(text):
             word = match.group()
             if cursor < match.start():
-                parts.append(f"[dim]{text[cursor:match.start()]}[/]")
+                parts.append(f"[dim]{escape(text[cursor:match.start()])}[/]")
             if normalize_mistake_word(word) in self._missed_words:
-                parts.append(f"[dim][#ffb347]{word}[/][/]")
+                parts.append(f"[dim][#ffb347]{escape(word)}[/][/]")
             else:
-                parts.append(f"[dim]{word}[/]")
+                parts.append(f"[dim]{escape(word)}[/]")
             cursor = match.end()
         if cursor < len(text):
-            parts.append(f"[dim]{text[cursor:]}[/]")
+            parts.append(f"[dim]{escape(text[cursor:])}[/]")
         return "".join(parts)
 
     def _render_book_text(self) -> None:
@@ -352,7 +359,7 @@ class LessonScreen(Screen):
         cursor = ""
         rest_markup = ""
         if pos < len(target):
-            cursor = f"[bold on red]{escape(target[pos])}[/]"
+            cursor = self._cursor_markup(target[pos])
             rest_markup = self._style_book_rest(target, pos + 1)
         display = self.query_one("#text-display", Static)
         display.update(typed + cursor + rest_markup)
@@ -446,9 +453,13 @@ class LessonScreen(Screen):
     def on_key(self, event) -> None:
         if self._scorer is None or self._paused or self._scorer.is_complete:
             return
-        key = event.character
-        if key is None or len(key) != 1:
+        # Enter arrives as key="enter" with character None or "\r", never the "\n" targets use.
+        key = "\n" if event.key in ("enter", "ctrl+j", "ctrl+m") else event.character
+        # control chars (e.g. Escape's "\x1b") belong to bindings, not to the typed text
+        if key is None or len(key) != 1 or not (key.isprintable() or key in "\n\t"):
             return
+        event.prevent_default()
+        event.stop()
         correct = self._scorer.process_key(key)
         self._render_text()
         self._update_finger_hint_label()
