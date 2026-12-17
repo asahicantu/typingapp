@@ -19,11 +19,18 @@ from typingapp.engine.charts import horizontal_bar
 from typingapp.engine.dictionary import fetch_definition
 from typingapp.data.storage import SessionRecord
 from typingapp.config import save_config
-from typingapp.screens._ui import keys
+from typingapp.screens._ui import keys, trail
+from typingapp.engine.book_sources import source_for
+from typingapp.engine.book_text import CONTENT_TYPE_LABELS
+from typingapp.engine.tts import target_wpm, word_seconds, DEFAULT_WPM
 from typingapp.screens.finger_guide import render as render_finger_guide
 
 BOOK_PROGRESS_PERSIST_TICKS = 80  # ~20s at the 0.25s tick interval
 BOOK_LEAD_IN_WORDS = 3
+VOICE_START_DELAY_SECONDS = 1.0
+VOICE_MAX_LEAD_WORDS = 8        # the voice waits rather than run further ahead of the cursor than this
+VOICE_RETRY_SECONDS = 0.25
+LANGUAGE_NAMES = {"en": "English", "es": "Spanish", "fr": "French", "no": "Norwegian"}
 WORD_RE = re.compile(r"\S+")
 CURSOR = "[b $background on $accent]"  # an amber block: "you are here", not "you made an error"
 PUNCTUATION_SPLIT_RE = re.compile(r'([.,;:!?—"\'])')
@@ -45,6 +52,7 @@ class LessonScreen(Screen):
         ("ctrl+down", "jump_chunk_end", "Chunk End"),
         ("ctrl+d", "show_definition", "Dictionary"),
         ("ctrl+shift+d", "clear_definition", "Clear Dictionary"),
+        ("ctrl+t", "toggle_read_aloud", "Read Aloud"),
     ]
 
     def __init__(self, custom_text: str = "") -> None:
@@ -63,6 +71,10 @@ class LessonScreen(Screen):
         self._dictionary_word = ""
         self._dictionary_word_key = ""
         self._dictionary_definition_markup = ""
+        self._voice_timer: Timer | None = None
+        self._voice_pos = 0
+        self._voice_wpm = 0.0
+        self._recent_wpm = DEFAULT_WPM
 
     def _load_lesson_text(self) -> str:
         app = self.app      # type: ignore[attr-defined]
@@ -92,6 +104,7 @@ class LessonScreen(Screen):
 
     def compose(self) -> ComposeResult:
         with Vertical():
+            yield Static("", id="session-label", classes="crumbs")
             with Horizontal(id="stats-bar"):
                 yield Label("⚡ WPM: ", classes="stat-label")
                 yield Label("0", id="wpm-val", classes="stat-value wpm-value")
@@ -102,6 +115,7 @@ class LessonScreen(Screen):
                 yield Label("  ✗ ERR: ", classes="stat-label")
                 yield Label("0", id="err-val", classes="stat-value err-value")
             yield Label("", id="finger-hint-val", classes="stat-label finger-hint-value")
+            yield Label("", id="voice-val", classes="stat-label voice-value")
             yield ProgressBar(total=100, show_eta=False, id="progress-bar")
             yield Label("", id="book-progress-val", classes="stat-label")
             with VerticalScroll(id="text-scroll"):
@@ -131,7 +145,12 @@ class LessonScreen(Screen):
             book = app.storage.get_book(self._book_id)
             self._book_total_chars = book["total_chars"] if book else 0
 
+        self.query_one("#session-label", Static).update(escape(trail("lesson", self._session_description())))
+        recent = app.storage.fetch_last_n_wpm(n=5)
+        self._recent_wpm = sum(recent) / len(recent) if recent else DEFAULT_WPM
+
         if text == BOOK_COMPLETE_SENTINEL:
+            self._stop_voice()
             self._scorer = None
             self._book_chunk_spans = []
             self.query_one("#text-display", Static).update("🎉 You've finished this book!")
@@ -159,6 +178,116 @@ class LessonScreen(Screen):
         reason = app.lesson_engine.last_fallback_reason
         if reason:
             self.query_one("#hint-bar", Label).update(f"⚠ {reason}")
+        self._start_voice()
+
+    def _session_description(self) -> str:
+        """What kind of session this is, for the top line: the source and title for a book,
+        otherwise the content type, language and level."""
+        app = self.app      # type: ignore[attr-defined]
+        cfg = app.config
+        if self._book_id:
+            book = app.storage.get_book(self._book_id)
+            if book is not None:
+                source = source_for(book["source"])
+                return f"{source.label if source else book['source']} · {book['title']}"
+            return f"book · {self._book_id}"
+        if self._custom_text:
+            return "custom text"
+        content = CONTENT_TYPE_LABELS.get(cfg.content_type, cfg.content_type).lower()
+        if cfg.content_type == "literature":
+            content = "literature excerpts"
+        level = cfg.difficulty if cfg.manual_difficulty else app.adaptive.current_level
+        return f"{content} · {LANGUAGE_NAMES.get(cfg.language, cfg.language)} · level {level}"
+
+    # ---- read aloud ----------------------------------------------------------------------------
+
+    def _speaker(self):
+        """The app's Speaker when read-aloud is on and speech works here, else None."""
+        app = self.app      # type: ignore[attr-defined]
+        speaker = getattr(app, "voice", None)
+        if app.config.read_aloud and speaker is not None and speaker.available:
+            return speaker
+        return None
+
+    def _start_voice(self) -> None:
+        self._stop_voice()
+        self._voice_pos = 0
+        speaker = self._speaker()
+        if speaker is None or self._scorer is None:
+            return
+        speaker.set_language(self.app.config.language)     # type: ignore[attr-defined]
+        self._voice_timer = self.set_timer(VOICE_START_DELAY_SECONDS, self._voice_step)
+
+    def _stop_voice(self) -> None:
+        if self._voice_timer is not None:
+            self._voice_timer.stop()
+            self._voice_timer = None
+        self._stop_voice_speech()
+
+    def _stop_voice_speech(self) -> None:
+        # cuts off the word being spoken; the pacing timer (if any) keeps going and idles while paused
+        speaker = getattr(self.app, "voice", None)
+        if speaker is not None:
+            speaker.stop()
+
+    def _typing_wpm(self) -> float:
+        # the live figure is noise for the first few seconds; lean on recent sessions until then
+        s = self._scorer
+        if s is not None and s.elapsed_seconds >= 5 and s.position >= 10:
+            return s.wpm
+        return self._recent_wpm
+
+    def _voice_words_ahead(self) -> int:
+        s = self._scorer
+        if s is None:
+            return 0
+        return len(WORD_RE.findall(s.target, s.position, max(self._voice_pos, s.position)))
+
+    def _voice_step(self) -> None:
+        """Speak the next word ahead of the cursor, then schedule the one after it a word's
+        length later at the voice's pace. Waits while paused or too far ahead of the typist."""
+        self._voice_timer = None
+        speaker, s = self._speaker(), self._scorer
+        if speaker is None or s is None or (s.is_complete and not self._book_id):
+            return
+        match = None if self._paused else WORD_RE.search(s.target, max(self._voice_pos, s.position))
+        if match is None or self._voice_words_ahead() >= VOICE_MAX_LEAD_WORDS:
+            # paused, too far ahead, or at the end of the text (book mode may extend it): wait
+            self._voice_timer = self.set_timer(VOICE_RETRY_SECONDS, self._voice_step)
+            return
+        word = match.group()
+        self._voice_wpm = target_wpm(self.app.config.voice_pace, self._typing_wpm())   # type: ignore[attr-defined]
+        speaker.say(word, self._voice_wpm)
+        self._voice_pos = match.end()
+        self._voice_timer = self.set_timer(word_seconds(word, self._voice_wpm), self._voice_step)
+
+    def _update_voice_label(self) -> None:
+        label = self.query_one("#voice-val", Label)
+        if self._speaker() is None or self._scorer is None or not self._voice_wpm:
+            label.update("")
+            return
+        ahead = self._voice_words_ahead()
+        label.update(f"🔊 voice {self._voice_wpm:.0f} wpm · {ahead} word{'' if ahead == 1 else 's'} ahead of you")
+
+    def action_toggle_read_aloud(self) -> None:
+        app = self.app          # type: ignore[attr-defined]
+        app.config.read_aloud = not app.config.read_aloud
+        save_config(app.config)
+        speaker = getattr(app, "voice", None)
+        if app.config.read_aloud and (speaker is None or not speaker.available):
+            message = "Read aloud: no speech engine available on this computer"
+        else:
+            message = f"Read aloud: {'ON' if app.config.read_aloud else 'OFF'}"
+        self.query_one("#hint-bar", Label).update(message)
+        if app.config.read_aloud:
+            self._start_voice()
+        else:
+            self._stop_voice()
+            self._voice_wpm = 0.0
+        self._update_voice_label()
+
+    def on_unmount(self) -> None:
+        self._stop_voice()
 
     def _book_raw_offset(self, stripped_pos: int) -> int:
         # spans are in stripped-text offsets; each heading we've reached had a 2-char '# ' marker
@@ -173,9 +302,10 @@ class LessonScreen(Screen):
             return keys(("esc", "pause"), ("ctrl+f", "finish"), ("ctrl+←→", "page"),
                         ("ctrl+↑↓", "chunk start/end"), ("ctrl+home", "book start"),
                         ("ctrl+r", "restart"), ("ctrl+d", "define"), ("ctrl+s", "strict"),
-                        ("ctrl+k", "sound"), ("ctrl+e", "menu"), ("ctrl+q", "quit"))
+                        ("ctrl+k", "sound"), ("ctrl+t", "voice"), ("ctrl+e", "menu"), ("ctrl+q", "quit"))
         return keys(("esc", "pause"), ("ctrl+r", "restart"), ("ctrl+d", "define"),
-                    ("ctrl+s", "strict"), ("ctrl+k", "sound"), ("ctrl+e", "menu"), ("ctrl+q", "quit"))
+                    ("ctrl+s", "strict"), ("ctrl+k", "sound"), ("ctrl+t", "voice"), ("ctrl+e", "menu"),
+                    ("ctrl+q", "quit"))
 
     def _update_book_progress_label(self) -> None:
         label = self.query_one("#book-progress-val", Label)
@@ -244,6 +374,7 @@ class LessonScreen(Screen):
         self.query_one("#time-val", Label).update(f"{mins}:{secs:02d}")
         self.query_one("#err-val", Label).update(str(s.error_count))
         self._update_finger_hint_label()
+        self._update_voice_label()
         pct = int((s.position / max(len(s.target), 1)) * 100)
         self.query_one("#progress-bar", ProgressBar).update(progress=pct)
         self._maybe_extend_text()
@@ -535,6 +666,8 @@ class LessonScreen(Screen):
             self.query_one("#text-scroll").focus()
             return
         self._paused = not self._paused
+        if self._paused:
+            self._stop_voice_speech()
         hint = self.query_one("#hint-bar", Label)
         hint.update("⏸ PAUSED — press ESC to resume" if self._paused else "")
 

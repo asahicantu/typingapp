@@ -7,6 +7,7 @@ from typingapp.data.storage import Storage
 from typingapp.engine.lesson import LessonEngine
 from typingapp.engine.adaptive import AdaptiveEngine
 from typingapp.engine.sound import SoundPlayer
+from typingapp.engine.tts import Speaker
 
 
 # The one palette: app.tcss and screen markup refer to these as $primary/$accent/etc.
@@ -41,6 +42,7 @@ class TypingApp(App):
             current_level=self.config.difficulty if self.config.difficulty > 0 else 1
         )
         self.sound: SoundPlayer = SoundPlayer()
+        self.voice: Speaker = Speaker()
 
     def on_mount(self) -> None:
         self.register_theme(INK_THEME)
@@ -49,4 +51,5 @@ class TypingApp(App):
         self.push_screen(MenuScreen())
 
     def on_unmount(self) -> None:
+        self.voice.close()
         self.storage.close()

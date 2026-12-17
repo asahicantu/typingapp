@@ -25,7 +25,7 @@ def _next_lesson_preview(app) -> str:
 # (hotkey, option id, label, colour) — each entry gets its own colour so the list scans at a glance
 MENU_ITEMS = [
     ("s", "start", "start lesson", "$accent"),
-    ("b", "library", "books", "$secondary"),
+    ("b", "library", "books and other sources", "$secondary"),
     ("t", "statistics", "statistics", "$success"),
     ("h", "history", "history", "$primary"),
     ("o", "settings", "settings", "$finger-index"),

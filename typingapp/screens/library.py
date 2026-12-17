@@ -23,7 +23,7 @@ class LibraryScreen(Screen):
     BINDINGS = [
         ("escape", "go_back", "Back"),
         ("d", "delete_selected", "Delete"),
-        ("slash,f,a", "browse", "Add a book"),
+        ("slash,f,a", "browse", "Add new source"),
     ]
 
     def __init__(self) -> None:
@@ -31,11 +31,11 @@ class LibraryScreen(Screen):
         self._books: list[dict] = []
 
     def compose(self) -> ComposeResult:
-        yield header("books")
+        yield header("books and other sources")
         with Vertical(classes="body"):
             yield Label("", id="library-status", classes="dim")
             yield KeyList(id="library-list")
-        yield key_line(("↑↓", "move"), ("enter", "read"), ("d", "delete"), ("/", "add a book"), ("esc", "back"))
+        yield key_line(("↑↓", "move"), ("enter", "read"), ("d", "delete"), ("/", "add new source"), ("esc", "back"))
 
     def on_mount(self) -> None:
         self._reload()

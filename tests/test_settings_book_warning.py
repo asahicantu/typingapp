@@ -65,4 +65,4 @@ def test_book_display_text_explains_uncached_book_clearly():
     text = _book_display_text(app)
     assert text.startswith("⚠")
     assert "gutenberg:999" in text
-    assert "Browse Books" in text or "My Books" in text
+    assert "Add new source" in text or "Books and other sources" in text

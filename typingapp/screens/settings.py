@@ -8,6 +8,7 @@ from textual.markup import escape
 from typingapp.config import save_config
 from typingapp.engine.book_text import page_info, CONTENT_TYPE_LABELS, fetch_and_cache_book
 from typingapp.engine.epub_source import scan_epub_folder
+from typingapp.engine.tts import PACES
 from typingapp.screens._ui import KeyList, Option, header, key_line
 
 
@@ -17,7 +18,7 @@ def _book_display_text(app) -> str:
         return "(none — random excerpts)"
     book = app.storage.get_book(cfg.selected_book_id)
     if book is None:
-        return f'⚠ "{cfg.selected_book_id}" isn\'t cached — pick a book via Find a New Book or My Books'
+        return f'⚠ "{cfg.selected_book_id}" isn\'t cached — pick one via Add new source or Books and other sources'
     offset = app.storage.fetch_book_progress(cfg.selected_book_id)
     page, total_pages, pct = page_info(book["total_chars"], offset)
     return f"{book['title']} — {book['author']}  ({pct:.0f}% · page {page}/{total_pages})"
@@ -51,6 +52,7 @@ TOGGLES = {
     "show_hints": "adaptive hints",
     "highlight_past_mistakes": "highlight past mistakes",
     "show_finger_guide": "finger guide (keyboard + hands)",
+    "read_aloud": "read aloud",
 }
 # (row id, label) — None ids are section headings. Order is the on-screen order.
 LAYOUT = [
@@ -68,16 +70,20 @@ LAYOUT = [
     ("show_hints", TOGGLES["show_hints"]),
     ("highlight_past_mistakes", TOGGLES["highlight_past_mistakes"]),
     ("show_finger_guide", TOGGLES["show_finger_guide"]),
-    (None, "books"),
+    (None, "voice"),
+    ("read_aloud", TOGGLES["read_aloud"]),
+    ("voice_pace", "voice pace"),
+    (None, "books and other sources"),
     ("reading", "reading"),
-    ("find_book", "add a book…"),
-    ("library", "my books…"),
+    ("find_book", "add new source…"),
+    ("library", "books and other sources…"),
     ("stop_reading", "stop reading this book"),
     ("epub_folder", "local epub folder"),
 ]
 LABEL_WIDTH = 34
-SECTION_COLORS = {"lesson": "$primary", "typing": "$accent", "display": "$secondary", "books": "$success"}
-CYCLED = {"content_type", "language", "session_duration", "difficulty", "word_count_override"}
+SECTION_COLORS = {"lesson": "$primary", "typing": "$accent", "display": "$secondary",
+                  "voice": "$warning", "books and other sources": "$success"}
+CYCLED = {"content_type", "language", "session_duration", "difficulty", "word_count_override", "voice_pace"}
 
 
 def _cycle(values: list, current, step: int):
@@ -106,7 +112,7 @@ class SettingsScreen(Screen):
         self._refresh_notes()
 
     def on_screen_resume(self) -> None:
-        # My Books / Find a book may have changed the current book while we were underneath them.
+        # Books and other sources / Add new source may have changed the current book while we were underneath them.
         self._refresh()
 
     # ---- rendering -------------------------------------------------------------------------
@@ -126,6 +132,8 @@ class SettingsScreen(Screen):
             return str(cfg.word_count_override) if cfg.word_count_override else "auto"
         if key in TOGGLES:
             return "[b $background on $success] on [/]" if getattr(cfg, key) else "[$text-muted on $surface] off [/]"
+        if key == "voice_pace":
+            return PACES.get(cfg.voice_pace, PACES["match"])
         if key == "reading":
             return escape(_book_display_text(app))
         if key == "epub_folder":
@@ -204,6 +212,8 @@ class SettingsScreen(Screen):
             cfg.language = _cycle([code for code, _ in LANGUAGES], cfg.language, step)
         elif key == "session_duration":
             cfg.session_duration = _cycle(DURATIONS, cfg.session_duration, step)
+        elif key == "voice_pace":
+            cfg.voice_pace = _cycle(list(PACES), cfg.voice_pace, step)
         elif key == "word_count_override":
             cfg.word_count_override = _cycle(WORD_COUNTS, cfg.word_count_override, step)
         elif key == "difficulty":

@@ -1,4 +1,4 @@
-"""The "add a book" flow: BookSourcesScreen menu → BookSearchScreen for one source."""
+"""The "add new source" flow: BookSourcesScreen menu → BookSearchScreen for one source."""
 import asyncio
 from pathlib import Path
 from unittest.mock import patch
@@ -130,7 +130,7 @@ def test_picking_a_local_book_from_library_pins_it_and_returns_to_library(tmp_pa
         with patch(SCAN, return_value=LOCAL), \
              patch("typingapp.engine.book_sources.parse_epub", return_value=[]) as parse, \
              patch("typingapp.engine.book_sources.epub_to_flat_text", return_value="Some text."):
-            await pilot.press("slash", "1")                 # library → add a book → local folder
+            await pilot.press("slash", "1")                 # library → add new source → local folder
             results = app.screen.query_one("#results-list")
             await _settle(pilot, lambda: results.option_count == 2)
             await pilot.press("down", "down", "enter")      # into the list, 2nd book, pick

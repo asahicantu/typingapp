@@ -22,6 +22,8 @@ class AppConfig:
     epub_folder: str = ""
     highlight_past_mistakes: bool = True
     show_finger_guide: bool = False
+    read_aloud: bool = False
+    voice_pace: str = "match"
 
 
 def load_config(path: Path = DEFAULT_CONFIG_PATH) -> AppConfig:

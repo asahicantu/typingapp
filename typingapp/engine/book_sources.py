@@ -1,5 +1,5 @@
 """Where books can come from. Each BookSource says how to search it and how to fetch a picked
-result's full text; the "add a book" menu and the search screen are built from SOURCES, so a
+result's full text; the "add new source" menu and the search screen are built from SOURCES, so a
 new source is one more BookSource in that list and nothing else.
 
 Contract (same as gutenberg.py / epub_source.py): search and fetch never raise. search returns

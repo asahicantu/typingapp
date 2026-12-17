@@ -57,7 +57,7 @@ def test_book_session_results_shows_continue_and_library_shortcuts_not_retry_new
             await pilot.pause()
             labels = [str(w.content) for w in app.screen.query(".keys")]
             assert any("continue book" in l for l in labels)
-            assert any("my books" in l for l in labels)
+            assert any("books and sources" in l for l in labels)
             assert not any("retry" in l for l in labels)
             assert not any("new lesson" in l for l in labels)
 
@@ -78,7 +78,7 @@ def test_non_book_session_results_shows_retry_and_new_lesson_shortcuts(tmp_path)
             assert any("retry" in l for l in labels)
             assert any("new lesson" in l for l in labels)
             assert not any("continue book" in l for l in labels)
-            assert not any("my books" in l for l in labels)
+            assert not any("books and sources" in l for l in labels)
 
     asyncio.run(run())
     storage.close()

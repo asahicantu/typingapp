@@ -35,7 +35,7 @@ class ResultsScreen(Screen):
         ("r", "retry_same", "Retry Same"),
         ("n", "new_lesson", "New Lesson"),
         ("c", "continue_book", "Continue Book"),
-        ("l", "open_library", "My Books"),
+        ("l", "open_library", "Books and other sources"),
     ]
 
     def __init__(self, scorer: Scorer, session_id: int, book_id: str = "") -> None:
@@ -74,7 +74,7 @@ class ResultsScreen(Screen):
             if not (session_bigrams or mistaken_words):
                 yield Static("[b $success]No mistakes. Clean run.[/]", classes="section")
         if self._book_id:
-            yield key_line(("c", "continue book"), ("l", "my books"), ("h", "history"), ("esc", "menu"))
+            yield key_line(("c", "continue book"), ("l", "books and sources"), ("h", "history"), ("esc", "menu"))
         else:
             yield key_line(("r", "retry"), ("n", "new lesson"), ("h", "history"), ("esc", "menu"))
 

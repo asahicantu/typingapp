@@ -136,6 +136,7 @@ MenuScreen .keys {
 .acc-value { color: $success; }
 .time-value { color: $primary; }
 .err-value { color: $error; }
+.voice-value { color: $warning; }
 .finger-hint-value { color: $primary; text-style: italic; }
 
 .hint-bar {

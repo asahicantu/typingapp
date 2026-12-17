@@ -18,7 +18,7 @@ SEARCH_DEBOUNCE_SECONDS = 0.4
 
 
 class BookSourcesScreen(Screen):
-    """The "add a book" submenu: one row per source, number keys jump straight to one."""
+    """The "add new source" submenu: one row per source, number keys jump straight to one."""
     BINDINGS = [("escape", "go_back", "Back")] + [(str(n), f"pick({n - 1})", "Source") for n in range(1, 10)]
 
     def __init__(self, on_select) -> None:
@@ -26,9 +26,9 @@ class BookSourcesScreen(Screen):
         self._on_select = on_select
 
     def compose(self) -> ComposeResult:
-        yield header("books", "add a book")
+        yield header("books and other sources", "add new source")
         with Vertical(classes="body"):
-            yield Label("Where should the book come from?", classes="dim")
+            yield Label("Where should the text come from?", classes="dim")
             yield KeyList(*(Option(row(str(i + 1), s.label, s.description), id=s.key)
                             for i, s in enumerate(SOURCES)), id="sources-list")
         yield key_line(("↑↓", "move"), ("enter", "open"), (f"1-{len(SOURCES)}", "jump"), ("esc", "back"))
@@ -67,7 +67,7 @@ class BookSearchScreen(Screen):
 
     def compose(self) -> ComposeResult:
         source = self._source
-        yield header("books", "add a book", source.label)
+        yield header("books and other sources", "add new source", source.label)
         with Vertical(classes="body"):
             yield Input(placeholder="folder with .epub files, e.g. ~/Books", id="folder-input", classes="prompt")
             yield Input(placeholder=source.placeholder, id="search-input", classes="prompt")
