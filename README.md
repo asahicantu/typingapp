@@ -58,6 +58,23 @@ python -m typingapp
 typingtutor
 ```
 
+## Everyday commands (Taskfile)
+
+With [Task](https://taskfile.dev) installed, `Taskfile.yml` has a shortcut for everything:
+
+```bash
+task                 # list every task with a one-line description
+task run             # start the app
+task test            # run the full test suite  (task test -- -k enter  → pass pytest options after --)
+task test:quick      # only the fast engine tests, a few seconds
+task screenshots     # a picture of every screen in ./screenshots, no clicking needed
+task --summary NAME  # the full explanation and examples for one task
+```
+
+Others: `setup`, `source:try` (try Gutenberg / Wikipedia / a URL live), `finger-guide`,
+`voice:engine`, `voice:list`, `voice:download`, `voice:say`, `config`, `crash-log`, `clean`.
+The helper scripts behind them are in `tools/`; each one explains itself with `--help`.
+
 ## Running Tests
 
 ```bash

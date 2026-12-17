@@ -1,0 +1,186 @@
+# Taskfile for Typing Tutor — run `task` to see every task, `task --summary NAME` for details.
+#
+# Task (https://taskfile.dev) is a small command runner: each entry below is a named shortcut
+# for one or a few shell commands. Anything after `--` is passed through to the underlying
+# command as {{.CLI_ARGS}}, e.g.  task test -- tests/test_scorer.py -k enter
+#
+# Every task uses the project's virtual environment (.venv, created by onboard.sh /
+# onboard.ps1) when it exists, and the `python` on your PATH otherwise.
+
+version: "3"
+
+vars:
+  PYTHON:
+    sh: |
+      if [ -x .venv/Scripts/python.exe ]; then echo .venv/Scripts/python.exe
+      elif [ -x .venv/bin/python ]; then echo .venv/bin/python
+      else echo python; fi
+
+tasks:
+  default:
+    desc: List every task (the same as `task --list`)
+    cmds:
+      - task --list
+    silent: true
+
+  # ---- everyday -----------------------------------------------------------------------------
+
+  setup:
+    desc: Install the app, its test tools and the optional Piper voice into the current Python
+    summary: |
+      Installs this repo in "editable" mode (code changes apply without reinstalling), plus
+      pytest for the tests and the optional `voice` extra (Piper + sounddevice) for the
+      open-source read-aloud voice.
+
+      The voice extra is GPL-3.0. Skip it with:  task setup -- --no-voice
+      Without it, read-aloud falls back to the Windows built-in voice.
+
+      For a fresh machine, onboard.sh / onboard.ps1 also create the .venv first.
+    cmds:
+      - '{{.PYTHON}} -m pip install -e "{{if contains "--no-voice" .CLI_ARGS}}.{{else}}.[voice]{{end}}" pytest'
+
+  run:
+    desc: Start the app
+    summary: |
+      Same as `python -m typingapp`. Quit with q from the menu.
+      If it crashes, the traceback is appended to ~/.typingapp/crash.log (see `task crash-log`).
+    cmds:
+      - '{{.PYTHON}} -m typingapp'
+    interactive: true
+
+  test:
+    desc: Run the test suite (pass pytest options after --)
+    summary: |
+      Runs all tests with pytest. The suite takes about 2 minutes, mostly the screen tests,
+      which drive each screen headlessly with simulated key presses.
+
+      Tests never touch your real ~/.typingapp (see tests/conftest.py), never use the network
+      (network calls are patched), and never play sound.
+
+      Pass anything pytest understands after --:
+        task test -- tests/test_scorer.py          one file
+        task test -- -k enter                      tests whose name contains "enter"
+        task test -- -x                            stop at the first failure
+        task test -- tests/test_read_aloud.py -v   one file, each test listed
+    cmds:
+      - '{{.PYTHON}} -m pytest -q {{.CLI_ARGS}}'
+
+  test:quick:
+    desc: Run only the fast engine tests (no screens), stopping at the first failure
+    summary: |
+      Skips the tests that start the Textual app (files named test_*_screen*.py and the other
+      UI tests), so it finishes in a few seconds. Good while editing code under typingapp/engine/.
+      Always run the full `task test` before committing.
+    cmds:
+      - >-
+        {{.PYTHON}} -m pytest -q -x
+        --ignore-glob="tests/test_*screen*.py" --ignore=tests/test_read_aloud.py
+        --ignore=tests/test_finger_guide.py --ignore=tests/test_book_search_modes.py
+        --ignore=tests/test_settings_keyboard.py --ignore=tests/test_menu_screen_resume.py
+        --ignore=tests/test_results_screen_book_mode.py --ignore=tests/test_library_screen.py
+        {{.CLI_ARGS}}
+
+  # ---- seeing and trying things ---------------------------------------------------------------
+
+  screenshots:
+    desc: Save a picture of every screen into ./screenshots (no clicking needed)
+    summary: |
+      Renders each screen headlessly and saves it as SVG, plus PNG when Edge or Chrome is
+      installed. Uses a throwaway home folder, so your real data is untouched; the voice is muted.
+
+        task screenshots                                  every screen
+        task screenshots -- --only menu settings          some screens
+        task screenshots -- --size 80x24                  a small terminal
+        task screenshots -- --help                        all options
+
+      Code: tools/screenshots.py
+    cmds:
+      - '{{.PYTHON}} tools/screenshots.py {{.CLI_ARGS}}'
+
+  source:try:
+    desc: 'Search a book source live and show the text it returns (e.g. task source:try -- wikipedia "touch typing")'
+    summary: |
+      Calls a source's search() and fetch() directly, outside the app: shows the results,
+      timings, and the start of the text a lesson would get. Nothing is saved.
+
+        task source:try -- gutenberg "moby dick"
+        task source:try -- wikipedia "skrivemaskin" --lang no
+        task source:try -- url https://en.wikipedia.org/wiki/QWERTY
+        task source:try -- epub "" --folder ~/Books
+        task source:try -- --help
+
+      Sources live in typingapp/engine/book_sources.py (SOURCES); code: tools/try_source.py
+    cmds:
+      - '{{.PYTHON}} tools/try_source.py {{.CLI_ARGS}}'
+
+  finger-guide:
+    desc: 'Print the finger guide for some characters (e.g. task finger-guide -- "ñ?" --lang es)'
+    summary: |
+      The keyboard + hands drawing a lesson shows, printed in the terminal. Use it to check a
+      layout after editing typingapp/engine/keyboard_map.py.
+
+        task finger-guide -- e
+        task finger-guide -- "æøå" --lang no --short
+        task finger-guide -- --help
+
+      Code: tools/finger_guide.py
+    cmds:
+      - '{{.PYTHON}} tools/finger_guide.py {{.CLI_ARGS}}'
+
+  # ---- voices ---------------------------------------------------------------------------------
+
+  voice:engine:
+    desc: Show which speech engine read-aloud will use (Piper or Windows) and the downloaded voices
+    cmds:
+      - '{{.PYTHON}} tools/voice.py engine'
+
+  voice:list:
+    desc: 'List Piper voices (e.g. task voice:list -- --lang es)'
+    summary: |
+      The full Piper catalogue (~190 voices). ● = the default voice for its language,
+      ✓ = already downloaded to ~/.typingapp/voices.
+
+        task voice:list                   every language
+        task voice:list -- --lang no      Norwegian only
+    cmds:
+      - '{{.PYTHON}} tools/voice.py list {{.CLI_ARGS}}'
+
+  voice:download:
+    desc: 'Download Piper voices now (e.g. task voice:download -- fr_FR-siwis-medium)'
+    summary: |
+      Voices otherwise download the first time a lesson needs them. Names come from
+      `task voice:list`.
+    cmds:
+      - '{{.PYTHON}} tools/voice.py download {{.CLI_ARGS}}'
+
+  voice:say:
+    desc: 'Speak text word by word at a typing pace (e.g. task voice:say -- "hola amigo" --lang es --wpm 40)'
+    summary: |
+      Uses the same engine and word-by-word pacing as a lesson's read-aloud.
+
+        task voice:say -- "the quick brown fox"
+        task voice:say -- "hei på deg" --lang no --wpm 30
+        task voice:say -- "hello" --voice en_US-amy-medium
+    cmds:
+      - '{{.PYTHON}} tools/voice.py say {{.CLI_ARGS}}'
+
+  # ---- your data and housekeeping -------------------------------------------------------------
+
+  config:
+    desc: Print your settings file (~/.typingapp/config.json)
+    summary: |
+      Everything Settings saves. Edit it by hand only while the app is closed; delete it to
+      go back to the defaults.
+    cmds:
+      - '{{.PYTHON}} -c "from typingapp.config import DEFAULT_CONFIG_PATH as p; print(p); print(p.read_text() if p.exists() else \"(no settings saved yet)\")"'
+
+  crash-log:
+    desc: Show the end of ~/.typingapp/crash.log (written when the app crashes)
+    cmds:
+      - '{{.PYTHON}} -c "from pathlib import Path; p = Path.home() / \".typingapp\" / \"crash.log\"; print(p.read_text(encoding=\"utf-8\")[-4000:] if p.exists() else \"No crashes logged.\")"'
+
+  clean:
+    desc: Delete caches and generated files (__pycache__, .pytest_cache, ./screenshots)
+    summary: Leaves your settings, history, books and voices in ~/.typingapp alone.
+    cmds:
+      - '{{.PYTHON}} -c "import pathlib, shutil; [shutil.rmtree(p) for p in [*pathlib.Path(\".\").rglob(\"__pycache__\"), pathlib.Path(\".pytest_cache\"), pathlib.Path(\"screenshots\")] if p.exists()]"'

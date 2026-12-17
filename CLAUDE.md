@@ -4,6 +4,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Commands
 
+`Taskfile.yml` wraps all of these (`task` lists them, `task --summary NAME` explains one): `task run`, `task test` (`task test -- <pytest args>`), `task test:quick` (engine tests only), `task screenshots`, `task source:try`, `task finger-guide`, `task voice:*`, `task config`, `task crash-log`, `task clean`. The prototyping scripts behind them live in `tools/` (`screenshots.py`, `try_source.py`, `voice.py`, `finger_guide.py`) — prefer extending those over one-off scratch scripts.
+
 ```bash
 # Install dependencies
 pip install textual pytest
