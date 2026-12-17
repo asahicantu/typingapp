@@ -171,6 +171,11 @@ MenuScreen .keys {
     height: auto;
 }
 
+#finger-guide {
+    height: auto;
+    margin: 0 0 1 2;
+}
+
 #dictionary-panel {
     border-left: thick $panel;
     padding: 0 2;

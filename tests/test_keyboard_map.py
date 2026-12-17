@@ -82,3 +82,18 @@ def test_norwegian_uppercase_letters_map_to_same_finger_as_lowercase():
     assert finger_for_char("Æ") == finger_for_char("æ")
     assert finger_for_char("Ø") == finger_for_char("ø")
     assert finger_for_char("Å") == finger_for_char("å")
+
+
+def test_finger_follows_practice_language_layout():
+    # ñ sits where ";" is on US: right pinky; on the Norwegian keyboard ø sits there too.
+    assert finger_for_char("ñ", "es") == ("Right", "pinky")
+    assert finger_for_char("ø", "no") == ("Right", "pinky")
+    assert finger_for_char("é", "fr") == ("Right", "pinky")
+
+
+def test_shifted_symbols_use_their_base_key_finger():
+    assert finger_for_char("!") == finger_for_char("1")
+    assert finger_for_char("?") == finger_for_char("/")
+    # on a Spanish keyboard "?" is Shift+' (right pinky), not Shift+/
+    from typingapp.engine.keyboard_map import key_position
+    assert key_position("?", "es")[0] == "es"

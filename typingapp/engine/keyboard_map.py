@@ -1,55 +1,67 @@
 from __future__ import annotations
 
-# Standard US-QWERTY touch-typing finger assignments. Each entry maps a
-# lowercase key to (hand, finger); shifted/uppercase variants and digit-row
-# punctuation share the same finger as their unshifted key on a real keyboard,
-# handled by normalizing the input character before lookup.
-_KEY_TO_FINGER: dict[str, tuple[str, str]] = {
-    # number row
-    "1": ("Left", "pinky"), "2": ("Left", "ring"), "3": ("Left", "middle"),
-    "4": ("Left", "index"), "5": ("Left", "index"),
-    "6": ("Right", "index"), "7": ("Right", "index"),
-    "8": ("Right", "middle"), "9": ("Right", "ring"), "0": ("Right", "pinky"),
-    "-": ("Right", "pinky"), "=": ("Right", "pinky"),
-    # top row
-    "q": ("Left", "pinky"), "w": ("Left", "ring"), "e": ("Left", "middle"),
-    "r": ("Left", "index"), "t": ("Left", "index"),
-    "y": ("Right", "index"), "u": ("Right", "index"),
-    "i": ("Right", "middle"), "o": ("Right", "ring"), "p": ("Right", "pinky"),
-    "[": ("Right", "pinky"), "]": ("Right", "pinky"),
-    # home row
-    "a": ("Left", "pinky"), "s": ("Left", "ring"), "d": ("Left", "middle"),
-    "f": ("Left", "index"), "g": ("Left", "index"),
-    "h": ("Right", "index"), "j": ("Right", "index"),
-    "k": ("Right", "middle"), "l": ("Right", "ring"), ";": ("Right", "pinky"),
-    "'": ("Right", "pinky"),
-    # bottom row
-    "z": ("Left", "pinky"), "x": ("Left", "ring"), "c": ("Left", "middle"),
-    "v": ("Left", "index"), "b": ("Left", "index"),
-    "n": ("Right", "index"), "m": ("Right", "index"),
-    ",": ("Right", "middle"), ".": ("Right", "ring"), "/": ("Right", "pinky"),
-    # space
-    " ": ("Left", "thumb"),
-    # enter/return
-    "\n": ("Right", "pinky"),
-    # Nordic (Norwegian) letters -- on a standard Norwegian keyboard these sit
-    # to the right of the US-QWERTY home/top row: ae is next to home-row L
-    # (where ' sits on US-QWERTY), oe is next to that (where ; sits), and aa
-    # is on the top row past P (where [ sits) -- all three are right-pinky
-    # reaches, consistent with the existing right-pinky entries for that same
-    # physical keyboard region (";", "'", "[", "]").
-    "æ": ("Right", "pinky"),  # ae (ae ligature)
-    "ø": ("Right", "pinky"),  # oe (o with stroke)
-    "å": ("Right", "pinky"),  # aa (a with ring above)
+# Each language's QWERTY keyboard as four rows (number, top, home, bottom), unshifted and
+# shifted, every row starting at the key under the left pinky (1 / Q / A / Z). Touch typing
+# assigns fingers by column, so the finger for any key falls out of where it sits — one
+# table drives both the finger lookup and the on-screen keyboard drawing.
+LAYOUTS: dict[str, dict[str, list[str]]] = {
+    "en": {  # US
+        "name": "US QWERTY",
+        "rows": ["1234567890-=", "qwertyuiop[]", "asdfghjkl;'", "zxcvbnm,./"],
+        "shift": ["!@#$%^&*()_+", "QWERTYUIOP{}", 'ASDFGHJKL:"', "ZXCVBNM<>?"],
+    },
+    "es": {  # Spain
+        "name": "Spanish QWERTY",
+        "rows": ["1234567890'¡", "qwertyuiop`+", "asdfghjklñ´ç", "zxcvbnm,.-"],
+        "shift": ['!"·$%&/()=?¿', "QWERTYUIOP^*", "ASDFGHJKLÑ¨Ç", "ZXCVBNM;:_"],
+    },
+    "fr": {  # Canadian French — the QWERTY keyboard French is typed on
+        "name": "Canadian French QWERTY",
+        "rows": ["1234567890-=", "qwertyuiop^¸", "asdfghjkl;`<", "zxcvbnm,.é"],
+        "shift": ['!"/$%?&*()_+', "QWERTYUIOP^¨", "ASDFGHJKL:`>", "ZXCVBNM'.É"],
+    },
+    "no": {  # Norway
+        "name": "Norwegian QWERTY",
+        "rows": ["1234567890+\\", "qwertyuiopå¨", "asdfghjkløæ'", "zxcvbnm,.-"],
+        "shift": ['!"#¤%&/()=?`', "QWERTYUIOPÅ^", "ASDFGHJKLØÆ*", "ZXCVBNM;:_"],
+    },
 }
 
+# Finger per column, the same on every row; columns past the last entry are right-pinky reaches.
+_COLUMN_FINGERS = [
+    ("Left", "pinky"), ("Left", "ring"), ("Left", "middle"), ("Left", "index"), ("Left", "index"),
+    ("Right", "index"), ("Right", "index"), ("Right", "middle"), ("Right", "ring"), ("Right", "pinky"),
+]
+_SPECIAL = {" ": ("Left", "thumb"), "\n": ("Right", "pinky")}
 
-def finger_for_char(char: str) -> tuple[str, str] | None:
-    """Return (hand, finger) for the given character on a standard US-QWERTY
-    touch-typing layout, or None if the character has no defined home. Case-
-    insensitive: uppercase letters map to the same finger as their lowercase
-    form (a real keyboard's Shift key is a separate finger concern this app
-    doesn't model)."""
+
+def layout_for(language: str) -> dict[str, list[str]]:
+    return LAYOUTS.get(language, LAYOUTS["en"])
+
+
+def key_position(char: str, language: str = "en") -> tuple[str, int, int, bool] | None:
+    """Where `char` sits: (layout language, row, column, needs shift), or None.
+    Looks in the practice language's keyboard first, then US, then the others."""
     if len(char) != 1:
         return None
-    return _KEY_TO_FINGER.get(char.lower())
+    order = [language, "en", *LAYOUTS]
+    for lang in dict.fromkeys(l for l in order if l in LAYOUTS):
+        layout = LAYOUTS[lang]
+        for shifted, rows in ((False, layout["rows"]), (True, layout["shift"])):
+            for r, keys in enumerate(rows):
+                c = keys.find(char)
+                if c != -1:
+                    return lang, r, c, shifted
+    return None
+
+
+def finger_for_char(char: str, language: str = "en") -> tuple[str, str] | None:
+    """Return (hand, finger) for `char` on the practice language's QWERTY keyboard, or None
+    if it has no key. Shifted characters map to the finger of their unshifted key."""
+    if char in _SPECIAL:
+        return _SPECIAL[char]
+    pos = key_position(char, language)
+    if pos is None:
+        return None
+    _, _, col, _ = pos
+    return _COLUMN_FINGERS[min(col, len(_COLUMN_FINGERS) - 1)]

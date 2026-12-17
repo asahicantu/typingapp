@@ -50,6 +50,7 @@ TOGGLES = {
     "show_live_wpm": "live wpm",
     "show_hints": "adaptive hints",
     "highlight_past_mistakes": "highlight past mistakes",
+    "show_finger_guide": "finger guide (keyboard + hands)",
 }
 # (row id, label) — None ids are section headings. Order is the on-screen order.
 LAYOUT = [
@@ -66,6 +67,7 @@ LAYOUT = [
     ("show_live_wpm", TOGGLES["show_live_wpm"]),
     ("show_hints", TOGGLES["show_hints"]),
     ("highlight_past_mistakes", TOGGLES["highlight_past_mistakes"]),
+    ("show_finger_guide", TOGGLES["show_finger_guide"]),
     (None, "books"),
     ("reading", "reading"),
     ("find_book", "find a book…"),
@@ -73,7 +75,7 @@ LAYOUT = [
     ("stop_reading", "stop reading this book"),
     ("epub_folder", "local epub folder"),
 ]
-LABEL_WIDTH = 26
+LABEL_WIDTH = 34
 
 
 def _cycle(values: list, current, step: int):

@@ -20,6 +20,7 @@ from typingapp.engine.dictionary import fetch_definition
 from typingapp.data.storage import SessionRecord
 from typingapp.config import save_config
 from typingapp.screens._ui import keys
+from typingapp.screens.finger_guide import render as render_finger_guide
 
 BOOK_PROGRESS_PERSIST_TICKS = 80  # ~20s at the 0.25s tick interval
 BOOK_LEAD_IN_WORDS = 3
@@ -105,6 +106,7 @@ class LessonScreen(Screen):
             yield Label("", id="book-progress-val", classes="stat-label")
             with VerticalScroll(id="text-scroll"):
                 yield Static("", id="text-display")
+            yield Static("", id="finger-guide")
             with VerticalScroll(id="dictionary-panel"):
                 yield Static("", id="dictionary-panel-content")
             yield Label("", id="hint-bar", classes="hint-bar")
@@ -188,6 +190,7 @@ class LessonScreen(Screen):
     def _update_finger_hint_label(self) -> None:
         label = self.query_one("#finger-hint-val", Label)
         s = self._scorer
+        self._update_finger_guide()
         if s is None or s.is_complete:
             label.update("")
             return
@@ -200,12 +203,20 @@ class LessonScreen(Screen):
                 lookahead += 1
             word = current_word_at(s.target, lookahead)
         next_char_label = current_char_at(s.target, s.position)
-        finger = finger_for_char(s.target[s.position])
+        finger = finger_for_char(s.target[s.position], self.app.config.language)  # type: ignore[attr-defined]
         if not word or finger is None:
             label.update("")
             return
         hand, digit = finger
         label.update(f"Next word: {word}  ·  next key {next_char_label!r} → {hand} {digit}")
+
+    def _update_finger_guide(self) -> None:
+        guide = self.query_one("#finger-guide", Static)
+        cfg = self.app.config       # type: ignore[attr-defined]
+        s = self._scorer
+        guide.display = cfg.show_finger_guide and s is not None and not s.is_complete
+        if guide.display:
+            guide.update(render_finger_guide(s.target[s.position], cfg.language))
 
     def _render_dictionary_panel(self) -> None:
         content = self.query_one("#dictionary-panel-content", Static)

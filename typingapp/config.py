@@ -21,6 +21,7 @@ class AppConfig:
     selected_book_id: str = ""
     epub_folder: str = ""
     highlight_past_mistakes: bool = True
+    show_finger_guide: bool = False
 
 
 def load_config(path: Path = DEFAULT_CONFIG_PATH) -> AppConfig:
