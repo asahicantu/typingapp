@@ -115,3 +115,12 @@ def test_scan_expands_tilde_in_folder(tmp_path, monkeypatch):
     (tmp_path / "Books").mkdir()
     _write_epub(tmp_path / "Books" / "book.epub")
     assert len(scan_epub_folder("~/Books")) == 1
+
+
+def test_html_to_text_survives_unclosed_and_void_tags():
+    # regression: <meta>/<link> were pushed on the tag stack and never popped, so a later
+    # </script> didn't match, "script" stayed open and every paragraph after it was skipped.
+    from typingapp.engine.epub_source import html_to_text
+    html = ('<html><head><meta charset="utf-8"><link rel="x"><script>var a;</script></head>'
+            '<body><nav><ul><li>menu</nav><h2>Title</h2><p>Kept <b>text</b>.</p></body></html>')
+    assert html_to_text(html) == "# Title\n\nKept text."

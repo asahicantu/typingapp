@@ -23,7 +23,7 @@ class LibraryScreen(Screen):
     BINDINGS = [
         ("escape", "go_back", "Back"),
         ("d", "delete_selected", "Delete"),
-        ("slash,f", "browse", "Find a book"),
+        ("slash,f,a", "browse", "Add a book"),
     ]
 
     def __init__(self) -> None:
@@ -35,7 +35,7 @@ class LibraryScreen(Screen):
         with Vertical(classes="body"):
             yield Label("", id="library-status", classes="dim")
             yield KeyList(id="library-list")
-        yield key_line(("↑↓", "move"), ("enter", "read"), ("d", "delete"), ("/", "find a book"), ("esc", "back"))
+        yield key_line(("↑↓", "move"), ("enter", "read"), ("d", "delete"), ("/", "add a book"), ("esc", "back"))
 
     def on_mount(self) -> None:
         self._reload()
@@ -53,7 +53,7 @@ class LibraryScreen(Screen):
         olist.clear_options()
         status = self.query_one("#library-status", Label)
         if not self._books:
-            status.update("No books yet — press / to find one on Project Gutenberg or in your EPUB folder.")
+            status.update("No books yet — press / to add one from a folder, Project Gutenberg, Wikipedia or a web address.")
             return
         status.update(f"{len(self._books)} book(s)")
         current = self.app.config.selected_book_id      # type: ignore[attr-defined]
@@ -99,13 +99,13 @@ class LibraryScreen(Screen):
         self.action_read_selected()
 
     def action_browse(self) -> None:
-        from typingapp.screens.book_search import BookSearchScreen
-        self.app.push_screen(BookSearchScreen(on_select=self._pin_and_reload))
+        from typingapp.screens.book_search import BookSourcesScreen
+        self.app.push_screen(BookSourcesScreen(on_select=self._pin_and_reload))
 
     def _pin_and_reload(self, result: dict) -> None:
         app = self.app       # type: ignore[attr-defined]
         ok = fetch_and_cache_book(app.storage, app.config.language, result, datetime.datetime.now().isoformat())
-        self.app.pop_screen()  # back from BookSearchScreen to LibraryScreen
+        self.app.pop_screen()  # back from BookSourcesScreen to LibraryScreen
         status = self.query_one("#library-status", Label)
         if not ok:
             status.update(escape(f"⚠ Couldn't load '{result['title']}' — try again later"))

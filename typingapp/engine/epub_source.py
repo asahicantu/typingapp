@@ -12,6 +12,8 @@ CONTAINER_NS = {"c": "urn:oasis:names:tc:opendocument:xmlns:container"}
 OPF_NS = {"opf": "http://www.idpf.org/2007/opf"}
 HEADING_TAGS = {"h1", "h2", "h3", "h4", "h5", "h6"}
 SKIP_TAGS = {"script", "style", "nav"}
+# HTML elements that never get a closing tag; pushing them would leave the tag stack out of step
+VOID_TAGS = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
 
 
 @dataclass(frozen=True)
@@ -35,13 +37,18 @@ class _BodyTextParser(HTMLParser):
         self._buffer: list[str] = []
 
     def handle_starttag(self, tag, attrs):
+        if tag in VOID_TAGS:
+            return
         self._tag_stack.append(tag)
         if tag in HEADING_TAGS or tag == "p":
             self._buffer = []
 
     def handle_endtag(self, tag):
-        if self._tag_stack and self._tag_stack[-1] == tag:
-            self._tag_stack.pop()
+        # close up to the matching tag, so one unclosed tag (common in real HTML) can't leave
+        # e.g. <script> open forever and hide the rest of the page
+        if tag in self._tag_stack:
+            while self._tag_stack.pop() != tag:
+                pass
         if tag in HEADING_TAGS:
             text = " ".join("".join(self._buffer).split())
             if text:
@@ -158,3 +165,13 @@ def epub_to_flat_text(nodes: list[DocNode]) -> str:
         else:
             blocks.append(node.text)
     return "\n\n".join(blocks)
+
+
+def html_to_text(raw_html: str) -> str:
+    """Headings and paragraphs of any HTML page, in the same "# heading" markup as EPUB chapters."""
+    parser = _BodyTextParser()
+    try:
+        parser.feed(raw_html)
+    except Exception:
+        return ""
+    return epub_to_flat_text(parser.nodes)

@@ -70,7 +70,7 @@ LAYOUT = [
     ("show_finger_guide", TOGGLES["show_finger_guide"]),
     (None, "books"),
     ("reading", "reading"),
-    ("find_book", "find a book…"),
+    ("find_book", "add a book…"),
     ("library", "my books…"),
     ("stop_reading", "stop reading this book"),
     ("epub_folder", "local epub folder"),
@@ -169,8 +169,8 @@ class SettingsScreen(Screen):
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
         key = event.option.id
         if key == "find_book":
-            from typingapp.screens.book_search import BookSearchScreen
-            self.app.push_screen(BookSearchScreen(on_select=self._pin_book))
+            from typingapp.screens.book_search import BookSourcesScreen
+            self.app.push_screen(BookSourcesScreen(on_select=self._pin_book))
         elif key in ("library", "reading"):
             from typingapp.screens.library import LibraryScreen
             self.app.push_screen(LibraryScreen())

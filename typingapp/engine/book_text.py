@@ -150,24 +150,12 @@ def page_info(total_chars: int, current_offset: int) -> tuple[int, int, float]:
 
 
 def fetch_book_text(result: dict) -> str | None:
-    """Fetch and normalize a book's full text from a BookSearchScreen result dict
-    (source-agnostic: Gutenberg 'text_url' or local EPUB 'path'). Returns None on
-    any failure — never raises, matching the never-raise contract of gutenberg.py
-    and epub_source.py that this delegates to."""
-    from typingapp.engine.gutenberg import BookMeta, fetch_full_text
-    from typingapp.engine.epub_source import parse_epub, epub_to_flat_text
+    """Full text for a search result, from whichever source produced it (see
+    engine/book_sources.py). None on any failure — never raises."""
+    from typingapp.engine.book_sources import source_for
 
-    if result["source"] == "epub":
-        nodes = parse_epub(result["path"])
-        if nodes is None:
-            return None
-        return epub_to_flat_text(nodes)
-    book = BookMeta(
-        gutenberg_id=int(result["book_id"].split(":", 1)[1]),
-        title=result["title"], author=result["author"], text_url=result["text_url"],
-    )
-    raw = fetch_full_text(book)
-    return normalize_gutenberg_text(raw) if raw is not None else None
+    source = source_for(result["source"])
+    return source.fetch(result) if source is not None else None
 
 
 def fetch_and_cache_book(storage, language: str, result: dict, now_iso: str) -> bool:
@@ -183,6 +171,6 @@ def fetch_and_cache_book(storage, language: str, result: dict, now_iso: str) -> 
         return False
     storage.upsert_book(
         book_id=book_id, source=result["source"], title=result["title"], author=result["author"],
-        language=language, full_text=full_text, cached_at=now_iso,
+        language=result.get("lang", language), full_text=full_text, cached_at=now_iso,
     )
     return True
