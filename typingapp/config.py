@@ -1,6 +1,6 @@
 from __future__ import annotations
 import json
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, field
 from pathlib import Path
 
 DEFAULT_CONFIG_PATH = Path.home() / ".typingapp" / "config.json"
@@ -24,6 +24,7 @@ class AppConfig:
     show_finger_guide: bool = False
     read_aloud: bool = False
     voice_pace: str = "match"
+    piper_voices: dict = field(default_factory=dict)   # practice language -> chosen Piper voice
 
 
 def load_config(path: Path = DEFAULT_CONFIG_PATH) -> AppConfig:

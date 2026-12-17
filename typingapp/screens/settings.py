@@ -8,7 +8,7 @@ from textual.markup import escape
 from typingapp.config import save_config
 from typingapp.engine.book_text import page_info, CONTENT_TYPE_LABELS, fetch_and_cache_book
 from typingapp.engine.epub_source import scan_epub_folder
-from typingapp.engine.tts import PACES
+from typingapp.engine.tts import PACES, PIPER_VOICES
 from typingapp.screens._ui import KeyList, Option, header, key_line
 
 
@@ -73,6 +73,7 @@ LAYOUT = [
     (None, "voice"),
     ("read_aloud", TOGGLES["read_aloud"]),
     ("voice_pace", "voice pace"),
+    ("voice_name", "voice…"),
     (None, "books and other sources"),
     ("reading", "reading"),
     ("find_book", "add new source…"),
@@ -134,6 +135,11 @@ class SettingsScreen(Screen):
             return "[b $background on $success] on [/]" if getattr(cfg, key) else "[$text-muted on $surface] off [/]"
         if key == "voice_pace":
             return PACES.get(cfg.voice_pace, PACES["match"])
+        if key == "voice_name":
+            speaker = getattr(app, "voice", None)
+            if speaker is None or not hasattr(speaker, "use_voice") or not speaker.available:
+                return "[dim]system voice (install Piper for more)[/]"
+            return escape(cfg.piper_voices.get(cfg.language) or PIPER_VOICES.get(cfg.language, ""))
         if key == "reading":
             return escape(_book_display_text(app))
         if key == "epub_folder":
@@ -191,6 +197,9 @@ class SettingsScreen(Screen):
             self.app.config.selected_book_id = ""       # type: ignore[attr-defined]
             save_config(self.app.config)                # type: ignore[attr-defined]
             self._refresh()
+        elif key == "voice_name":
+            from typingapp.screens.voices import VoicesScreen
+            self.app.push_screen(VoicesScreen(self.app.config.language))   # type: ignore[attr-defined]
         elif key == "epub_folder":
             field = self.query_one("#input-epub-folder", Input)
             field.value = self.app.config.epub_folder   # type: ignore[attr-defined]

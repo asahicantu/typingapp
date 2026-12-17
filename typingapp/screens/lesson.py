@@ -53,6 +53,7 @@ class LessonScreen(Screen):
         ("ctrl+d", "show_definition", "Dictionary"),
         ("ctrl+shift+d", "clear_definition", "Clear Dictionary"),
         ("ctrl+t", "toggle_read_aloud", "Read Aloud"),
+        ("ctrl+o", "choose_voice", "Voices"),
     ]
 
     def __init__(self, custom_text: str = "") -> None:
@@ -75,6 +76,7 @@ class LessonScreen(Screen):
         self._voice_pos = 0
         self._voice_wpm = 0.0
         self._recent_wpm = DEFAULT_WPM
+        self._paused_for_voices = False
 
     def _load_lesson_text(self) -> str:
         app = self.app      # type: ignore[attr-defined]
@@ -215,7 +217,8 @@ class LessonScreen(Screen):
         speaker = self._speaker()
         if speaker is None or self._scorer is None:
             return
-        speaker.set_language(self.app.config.language)     # type: ignore[attr-defined]
+        cfg = self.app.config       # type: ignore[attr-defined]
+        speaker.set_language(cfg.language, cfg.piper_voices.get(cfg.language, ""))
         self._voice_timer = self.set_timer(VOICE_START_DELAY_SECONDS, self._voice_step)
 
     def _stop_voice(self) -> None:
@@ -290,6 +293,24 @@ class LessonScreen(Screen):
             self._voice_wpm = 0.0
         self._update_voice_label()
 
+    def action_choose_voice(self) -> None:
+        """Pause, open the voice list over the lesson; on_screen_resume picks up where we were."""
+        from typingapp.screens.voices import VoicesScreen
+        if not self._paused:
+            self._paused = True
+            self._paused_for_voices = True
+        self._stop_voice()
+        self.app.push_screen(VoicesScreen(self.app.config.language))   # type: ignore[attr-defined]
+
+    def on_screen_resume(self) -> None:
+        if not self._paused_for_voices:
+            return                       # first show, or returning from something else
+        self._paused_for_voices = False
+        self._paused = False
+        self.query_one("#hint-bar", Label).update("")
+        if self._scorer is not None:
+            self._start_voice()          # with whichever voice was just picked
+
     def on_unmount(self) -> None:
         self._stop_voice()
 
@@ -306,10 +327,11 @@ class LessonScreen(Screen):
             return keys(("esc", "pause"), ("ctrl+f", "finish"), ("ctrl+←→", "page"),
                         ("ctrl+↑↓", "chunk start/end"), ("ctrl+home", "book start"),
                         ("ctrl+r", "restart"), ("ctrl+d", "define"), ("ctrl+s", "strict"),
-                        ("ctrl+k", "sound"), ("ctrl+t", "voice"), ("ctrl+e", "menu"), ("ctrl+q", "quit"))
+                        ("ctrl+k", "sound"), ("ctrl+t", "voice"), ("ctrl+o", "voices"), ("ctrl+e", "menu"),
+                        ("ctrl+q", "quit"))
         return keys(("esc", "pause"), ("ctrl+r", "restart"), ("ctrl+d", "define"),
-                    ("ctrl+s", "strict"), ("ctrl+k", "sound"), ("ctrl+t", "voice"), ("ctrl+e", "menu"),
-                    ("ctrl+q", "quit"))
+                    ("ctrl+s", "strict"), ("ctrl+k", "sound"), ("ctrl+t", "voice"), ("ctrl+o", "voices"),
+                    ("ctrl+e", "menu"), ("ctrl+q", "quit"))
 
     def _update_book_progress_label(self) -> None:
         label = self.query_one("#book-progress-val", Label)

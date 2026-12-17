@@ -23,7 +23,7 @@ class FakeSpeaker:
     def __init__(self):
         self.said, self.stops, self.language = [], 0, None
 
-    def set_language(self, language):
+    def set_language(self, language, voice=""):
         self.language = language
 
     def say(self, word, wpm):
@@ -189,8 +189,9 @@ def test_piper_speaker_downloads_once_reports_status_and_speaks(tmp_path, monkey
 
     def fake_download(name, folder):
         downloads.append(name)
-        assert speaker.status.startswith("downloading the Spanish voice")
+        assert speaker.status.startswith("downloading voice es_ES-davefx-medium")
         (folder / f"{name}.onnx").write_bytes(b"model")
+        return name
 
     monkeypatch.setitem(sys.modules, "piper_tts", types.SimpleNamespace(
         PiperVoice=types.SimpleNamespace(load=lambda path: FakeVoice()), SynthesisConfig=lambda **kw: kw))
