@@ -1,11 +1,29 @@
 from __future__ import annotations
 from textual.app import App
+from textual.theme import Theme
 
 from typingapp.config import load_config, AppConfig
 from typingapp.data.storage import Storage
 from typingapp.engine.lesson import LessonEngine
 from typingapp.engine.adaptive import AdaptiveEngine
 from typingapp.engine.sound import SoundPlayer
+
+
+# The one palette: app.tcss and screen markup refer to these as $primary/$accent/etc.
+INK_THEME = Theme(
+    name="typingapp-ink",
+    primary="#5cb8f2",
+    secondary="#b98cf0",
+    accent="#f2b84b",
+    warning="#f2b84b",
+    error="#e5566b",
+    success="#8cc27a",
+    foreground="#e8e2d0",
+    background="#0f1622",
+    surface="#162031",
+    panel="#1f2b40",
+    dark=True,
+)
 
 
 class TypingApp(App):
@@ -23,6 +41,8 @@ class TypingApp(App):
         self.sound: SoundPlayer = SoundPlayer()
 
     def on_mount(self) -> None:
+        self.register_theme(INK_THEME)
+        self.theme = INK_THEME.name
         from typingapp.screens.menu import MenuScreen
         self.push_screen(MenuScreen())
 

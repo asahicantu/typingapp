@@ -1,8 +1,10 @@
 from __future__ import annotations
 from textual.app import ComposeResult
 from textual.screen import Screen
-from textual.widgets import Static, Button, Label
-from textual.containers import Center, Middle, Vertical
+from textual.widgets import Static, Label, OptionList
+from textual.containers import Vertical
+
+from typingapp.screens._ui import KeyList, Option, key_line, row
 
 from typingapp.engine.book_text import page_info, CONTENT_TYPE_LABELS
 
@@ -20,35 +22,36 @@ def _next_lesson_preview(app) -> str:
     return f"Next: {label}"
 
 
+MENU_ITEMS = [
+    ("s", "start", "start lesson"),
+    ("b", "library", "books"),
+    ("h", "history", "history"),
+    ("o", "settings", "settings"),
+    ("q", "quit", "quit"),
+]
+
+
 class MenuScreen(Screen):
     BINDINGS = [
         ("q", "quit", "Quit"),
+        ("s", "jump_start", "Start Lesson"),
+        ("b", "jump_library", "Books"),
+        ("h", "jump_history", "History"),
+        ("o", "jump_settings", "Settings"),
+        # the old numeric shortcuts keep working for existing muscle memory
         ("1", "jump_start", "Start Lesson"),
         ("2", "jump_history", "History"),
         ("3", "jump_settings", "Settings"),
-        ("4", "jump_library", "My Books"),
-        ("5", "quit", "Quit"),
+        ("4", "jump_library", "Books"),
     ]
 
     def compose(self) -> ComposeResult:
-        with Middle():
-            with Center():
-                with Vertical(id="menu-box"):
-                    yield Static("⌨  TYPING TUTOR", classes="menu-title")
-                    yield Static("", classes="spacer")
-                    yield Label("", id="next-lesson-label", classes="stat-label")
-                    yield Static("", classes="spacer")
-                    yield Button("1  ▶  Start Lesson", id="btn-start", variant="primary")
-                    yield Button("2  📊  History & Progress", id="btn-history")
-                    yield Button("3  ⚙  Settings", id="btn-settings")
-                    yield Button("4  📚  My Books", id="btn-library")
-                    yield Button("5  ✕  Quit", id="btn-quit", variant="error")
-                    yield Static("", classes="spacer")
-                    yield Label("", id="last-session-label", classes="stat-label")
-                    yield Static(
-                        "↑↓/Tab move · Enter select · 1-5 jump · Q quit",
-                        classes="nav-hint",
-                    )
+        with Vertical(id="menu-box"):
+            yield Static("typing tutor", classes="title")
+            yield Label("", id="next-lesson-label", classes="dim")
+            yield Label("", id="last-session-label", classes="dim")
+            yield KeyList(*(Option(row(k, label), id=oid) for k, oid, label in MENU_ITEMS), id="menu-list")
+        yield key_line(("↑↓", "move"), ("enter", "select"), ("s b h o", "jump"), ("q", "quit"))
 
     def on_mount(self) -> None:
         storage = self.app.storage          # type: ignore[attr-defined]
@@ -56,8 +59,17 @@ class MenuScreen(Screen):
         if sessions:
             s = sessions[0]
             self.query_one("#last-session-label", Label).update(
-                f"Last session: {s['wpm']:.0f} WPM · {s['accuracy']:.1f}% accuracy"
+                f"last   {s['wpm']:.0f} wpm · {s['accuracy']:.1f}% accuracy"
             )
+
+    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
+        {
+            "start": self._start_lesson,
+            "history": self._open_history,
+            "settings": self._open_settings,
+            "library": self._open_library,
+            "quit": self.app.exit,
+        }[event.option.id]()
 
     def on_screen_resume(self) -> None:
         # Settings may have changed content type/selected book while this screen was
@@ -68,18 +80,6 @@ class MenuScreen(Screen):
 
     def _refresh_next_lesson_preview(self) -> None:
         self.query_one("#next-lesson-label", Label).update(_next_lesson_preview(self.app))
-
-    def on_button_pressed(self, event: Button.Pressed) -> None:
-        if event.button.id == "btn-start":
-            self._start_lesson()
-        elif event.button.id == "btn-history":
-            self._open_history()
-        elif event.button.id == "btn-settings":
-            self._open_settings()
-        elif event.button.id == "btn-library":
-            self._open_library()
-        elif event.button.id == "btn-quit":
-            self.app.exit()
 
     def _start_lesson(self) -> None:
         cfg = self.app.config       # type: ignore[attr-defined]

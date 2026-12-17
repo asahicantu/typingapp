@@ -55,11 +55,11 @@ def test_book_session_results_shows_continue_and_library_shortcuts_not_retry_new
     async def run():
         async with app.run_test() as pilot:
             await pilot.pause()
-            labels = [str(w.content) for w in app.screen.query(".command-item")]
-            assert any("Continue Book" in l for l in labels)
-            assert any("My Books" in l for l in labels)
-            assert not any("Retry Same" in l for l in labels)
-            assert not any("New Lesson" in l for l in labels)
+            labels = [str(w.content) for w in app.screen.query(".keys")]
+            assert any("continue book" in l for l in labels)
+            assert any("my books" in l for l in labels)
+            assert not any("retry" in l for l in labels)
+            assert not any("new lesson" in l for l in labels)
 
     asyncio.run(run())
     storage.close()
@@ -74,11 +74,11 @@ def test_non_book_session_results_shows_retry_and_new_lesson_shortcuts(tmp_path)
     async def run():
         async with app.run_test() as pilot:
             await pilot.pause()
-            labels = [str(w.content) for w in app.screen.query(".command-item")]
-            assert any("Retry Same" in l for l in labels)
-            assert any("New Lesson" in l for l in labels)
-            assert not any("Continue Book" in l for l in labels)
-            assert not any("My Books" in l for l in labels)
+            labels = [str(w.content) for w in app.screen.query(".keys")]
+            assert any("retry" in l for l in labels)
+            assert any("new lesson" in l for l in labels)
+            assert not any("continue book" in l for l in labels)
+            assert not any("my books" in l for l in labels)
 
     asyncio.run(run())
     storage.close()

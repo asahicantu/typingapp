@@ -2,7 +2,7 @@ import asyncio
 import datetime
 from pathlib import Path
 from textual.app import App
-from textual.widgets import Label, ListView
+from textual.widgets import Label
 
 APP_TCSS_PATH = str(Path(__file__).resolve().parent.parent / "typingapp" / "app.tcss")
 
@@ -62,8 +62,7 @@ def test_library_lists_all_cached_books_with_progress(tmp_path):
             await pilot.pause()
             status = app.screen.query_one("#library-status", Label)
             assert "2 book" in str(status.content)
-            items = list(app.screen.query("ListItem"))
-            assert len(items) == 2
+            assert app.screen.query_one("#library-list").option_count == 2
 
     asyncio.run(run())
     storage.close()
@@ -80,7 +79,7 @@ def test_reading_a_book_pins_it_and_starts_a_lesson(tmp_path):
     async def run():
         async with app.run_test() as pilot:
             await pilot.pause()
-            app.screen.query_one("#library-list", ListView).index = 0
+            app.screen.query_one("#library-list").highlighted = 0
             await pilot.pause()
             await pilot.press("enter")
             await pilot.pause()
@@ -103,12 +102,12 @@ def test_deleting_a_book_removes_it_from_the_list_and_storage(tmp_path):
     async def run():
         async with app.run_test() as pilot:
             await pilot.pause()
-            app.screen.query_one("#library-list", ListView).index = 0
+            app.screen.query_one("#library-list").highlighted = 0
             await pilot.pause()
             await pilot.press("d")
             await pilot.pause()
-            items = list(app.screen.query("ListItem"))
-            assert len(items) == 1  # placeholder "(your library is empty)" row
+            assert app.screen.query_one("#library-list").option_count == 0
+            assert "no books yet" in str(app.screen.query_one("#library-status", Label).content).lower()
 
     asyncio.run(run())
 
@@ -127,7 +126,7 @@ def test_deleting_the_currently_selected_book_clears_selection(tmp_path):
     async def run():
         async with app.run_test() as pilot:
             await pilot.pause()
-            app.screen.query_one("#library-list", ListView).index = 0
+            app.screen.query_one("#library-list").highlighted = 0
             await pilot.pause()
             await pilot.press("d")
             await pilot.pause()

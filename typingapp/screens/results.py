@@ -1,20 +1,24 @@
 from __future__ import annotations
 from textual.app import ComposeResult
 from textual.screen import Screen
-from textual.widgets import Static, Label
-from textual.containers import ScrollableContainer, Horizontal, VerticalScroll
+from textual.widgets import Static
+from textual.containers import VerticalScroll
+from textual.markup import escape
 
 from typingapp.engine.scorer import Scorer
 from typingapp.engine.charts import horizontal_bar, ranked_bars
 from typingapp.engine.book_text import page_info
+from typingapp.screens._ui import header, key_line
+
+RANK_COLORS = ["b $error", "$warning", "$primary", "dim"]
 
 
 def _accuracy_color(accuracy: float) -> str:
     if accuracy < 80:
-        return "red"
+        return "$error"
     if accuracy < 95:
-        return "yellow"
-    return "green"
+        return "$warning"
+    return "$success"
 
 
 class ResultsScreen(Screen):
@@ -24,11 +28,8 @@ class ResultsScreen(Screen):
     # corresponding action_* methods below no-op when the current session doesn't apply to them.
     BINDINGS = [
         ("escape", "go_menu", "Menu"),
-        ("p", "jump_performance", "Performance"),
-        ("b", "jump_bigrams", "Bigrams"),
-        ("w", "jump_words", "Words"),
-        ("right", "focus_next_card", "Next Card"),
-        ("left", "focus_previous_card", "Previous Card"),
+        ("j", "scroll_down", "Down"),
+        ("k", "scroll_up", "Up"),
         ("h", "view_history", "History"),
         ("m", "go_menu", "Menu"),
         ("r", "retry_same", "Retry Same"),
@@ -45,72 +46,46 @@ class ResultsScreen(Screen):
 
     def compose(self) -> ComposeResult:
         s = self._scorer
-        session_bigrams = self._session_mistake_bigrams()
-        mistaken_words = s.top_mistaken_words(limit=5)
+        cfg = self.app.config       # type: ignore[attr-defined]
+        session_bigrams = [(escape(b), n) for b, n in self._session_mistake_bigrams()]
+        mistaken_words = [(escape(w), n) for w, n in s.top_mistaken_words(limit=5)]
+        elapsed = int(s.elapsed_seconds)
 
-        hint_parts = ["P performance"]
-        if session_bigrams:
-            hint_parts.append("B bigrams")
-        if mistaken_words:
-            hint_parts.append("W words")
-        section_hint = "Jump to: " + "  ·  ".join(hint_parts) + "  ·  ←→ switch card  ·  ↑↓ scroll"
+        yield header("results")
+        with VerticalScroll(id="results-scroll", classes="body"):
+            yield Static(
+                f"[b $accent]{s.wpm:.0f}[/] wpm   "
+                f"[b {_accuracy_color(s.accuracy)}]{s.accuracy:.1f}%[/] accuracy   "
+                f"[b]{elapsed // 60}:{elapsed % 60:02d}[/] time   "
+                f"[b $error]{s.error_count}[/] errors",
+                id="section-performance",
+                classes="headline",
+            )
+            if self._book_id:
+                yield Static("[b $primary]book[/]", classes="section")
+                yield Static(escape(self._book_progress_text()), classes="dim")
+                yield Static(self._book_progress_bar(), id="book-progress-chart")
+            if session_bigrams:
+                yield Static("[b $primary]letter pairs you missed[/]", classes="section")
+                yield Static(ranked_bars(session_bigrams, colors=RANK_COLORS), id="bigram-chart")
+            if mistaken_words:
+                yield Static("[b $primary]words you missed[/]", classes="section")
+                yield Static(ranked_bars(mistaken_words, colors=RANK_COLORS), id="word-chart")
+            if not (session_bigrams or mistaken_words):
+                yield Static("[b $success]No mistakes. Clean run.[/]", classes="section")
+        if self._book_id:
+            yield key_line(("c", "continue book"), ("l", "my books"), ("h", "history"), ("esc", "menu"))
+        else:
+            yield key_line(("r", "retry"), ("n", "new lesson"), ("h", "history"), ("esc", "menu"))
 
-        with ScrollableContainer():
-            yield Static("🏁  Session Complete", classes="menu-title")
-            yield Static("Here's how this session went and where to focus next.", classes="section-desc")
-            yield Static(section_hint, classes="nav-hint")
-            yield Static("")
+    def on_mount(self) -> None:
+        self.query_one("#results-scroll").focus()
 
-            with Horizontal(id="results-cards"):
-                with VerticalScroll(id="section-performance", classes="result-card", can_focus=True):
-                    yield Static("PERFORMANCE", classes="section-title")
-                    yield Static("Your speed and accuracy for this lesson.", classes="section-desc")
-                    cfg = self.app.config       # type: ignore[attr-defined]
-                    yield Label(f"⚡ WPM: {s.wpm:.0f}", classes="stat-value wpm-value")
-                    yield Static(
-                        horizontal_bar("Accuracy", s.accuracy, 100, value_fmt="{:.1f}%",
-                                       color=_accuracy_color(s.accuracy)),
-                        classes="stat-value acc-value",
-                    )
-                    yield Static(
-                        horizontal_bar("Time", s.elapsed_seconds, cfg.session_duration,
-                                       value_fmt=lambda v: f"{int(v) // 60}:{int(v) % 60:02d}", color="cyan"),
-                        classes="stat-value time-value",
-                    )
-                    max_errors = max(s.error_count, len(s.target) // 5, 1)
-                    yield Static(
-                        horizontal_bar("Errors", s.error_count, max_errors, value_fmt="{:.0f}", color="magenta"),
-                        classes="stat-value err-value",
-                    )
+    def action_scroll_down(self) -> None:
+        self.query_one("#results-scroll", VerticalScroll).scroll_down()
 
-                if session_bigrams:
-                    with VerticalScroll(id="section-bigrams", classes="result-card", can_focus=True):
-                        yield Static("MISTAKE BIGRAMS", classes="section-title")
-                        yield Static("Two-letter combinations you mistyped most in this session.", classes="section-desc")
-                        yield Static(ranked_bars(session_bigrams), id="bigram-chart")
-
-                if mistaken_words:
-                    with VerticalScroll(id="section-words", classes="result-card", can_focus=True):
-                        yield Static("MISTAKEN WORDS", classes="section-title")
-                        yield Static("The words that caused the most keystroke errors this session.", classes="section-desc")
-                        yield Static(ranked_bars(mistaken_words), id="word-chart")
-
-                if self._book_id:
-                    with VerticalScroll(id="section-book", classes="result-card", can_focus=True):
-                        yield Static("BOOK PROGRESS", classes="section-title")
-                        yield Static(self._book_progress_text(), classes="section-desc")
-                        yield Static(self._book_progress_bar(), id="book-progress-chart")
-
-            yield Static("")
-            with Horizontal(id="results-commands"):
-                if self._book_id:
-                    yield Static("[C] Continue Book", classes="command-item")
-                    yield Static("[L] My Books", classes="command-item")
-                else:
-                    yield Static("[R] Retry Same", classes="command-item")
-                    yield Static("[N] New Lesson", classes="command-item")
-                yield Static("[H] History", classes="command-item")
-                yield Static("[Esc/M] Menu", classes="command-item")
+    def action_scroll_up(self) -> None:
+        self.query_one("#results-scroll", VerticalScroll).scroll_up()
 
     def _book_progress_text(self) -> str:
         app = self.app       # type: ignore[attr-defined]
@@ -128,7 +103,7 @@ class ResultsScreen(Screen):
             return ""
         offset = app.storage.fetch_book_progress(self._book_id)
         _, _, pct = page_info(book["total_chars"], offset)
-        return horizontal_bar("Progress", pct, 100.0, value_fmt="{:.0f}%", color="cyan")
+        return horizontal_bar("Progress", pct, 100.0, value_fmt="{:.0f}%", color="$primary")
 
     def _session_mistake_bigrams(self, limit: int = 5) -> list[tuple[str, int]]:
         counts: dict[str, int] = {}
@@ -168,41 +143,3 @@ class ResultsScreen(Screen):
     def action_view_history(self) -> None:
         from typingapp.screens.history import HistoryScreen
         self.app.push_screen(HistoryScreen())
-
-    def action_jump_performance(self) -> None:
-        self._jump_to("#section-performance")
-
-    def action_jump_bigrams(self) -> None:
-        self._jump_to("#section-bigrams")
-
-    def action_jump_words(self) -> None:
-        self._jump_to("#section-words")
-
-    def _jump_to(self, selector: str) -> None:
-        try:
-            target = self.query_one(selector)
-        except Exception:
-            return
-        target.focus()
-
-    def _card_ids(self) -> list[str]:
-        return [card.id for card in self.query(".result-card") if card.id]
-
-    def action_focus_next_card(self) -> None:
-        self._shift_card_focus(1)
-
-    def action_focus_previous_card(self) -> None:
-        self._shift_card_focus(-1)
-
-    def _shift_card_focus(self, direction: int) -> None:
-        card_ids = self._card_ids()
-        if not card_ids:
-            return
-        focused = self.focused
-        current_id = focused.id if focused and focused.id in card_ids else None
-        if current_id is None:
-            next_id = card_ids[0]
-        else:
-            idx = card_ids.index(current_id)
-            next_id = card_ids[(idx + direction) % len(card_ids)]
-        self.query_one(f"#{next_id}").focus()

@@ -19,10 +19,12 @@ from typingapp.engine.charts import horizontal_bar
 from typingapp.engine.dictionary import fetch_definition
 from typingapp.data.storage import SessionRecord
 from typingapp.config import save_config
+from typingapp.screens._ui import keys
 
 BOOK_PROGRESS_PERSIST_TICKS = 80  # ~20s at the 0.25s tick interval
 BOOK_LEAD_IN_WORDS = 3
 WORD_RE = re.compile(r"\S+")
+CURSOR = "[b $background on $accent]"  # an amber block: "you are here", not "you made an error"
 PUNCTUATION_SPLIT_RE = re.compile(r'([.,;:!?—"\'])')
 
 
@@ -106,7 +108,7 @@ class LessonScreen(Screen):
             with VerticalScroll(id="dictionary-panel"):
                 yield Static("", id="dictionary-panel-content")
             yield Label("", id="hint-bar", classes="hint-bar")
-            yield Static("ESC pause  ·  Ctrl+R restart  ·  Ctrl+Q quit  ·  Ctrl+E menu", id="footer-hint", classes="stat-label")
+            yield Static("", id="footer-hint", classes="keys")
 
     def on_mount(self) -> None:
         self._start_lesson()
@@ -165,14 +167,13 @@ class LessonScreen(Screen):
         return self._book_chunk_start_offset + stripped_pos + marker_chars
 
     def _footer_hint_text(self) -> str:
-        base = ("ESC pause  ·  Ctrl+R restart  ·  Ctrl+S strict  ·  Ctrl+K sound  ·  "
-                "Ctrl+D dictionary  ·  Ctrl+Shift+D clear  ·  Ctrl+Q quit  ·  Ctrl+E menu")
         if self._book_id:
-            return ("ESC pause  ·  Ctrl+R restart  ·  Ctrl+F finish  ·  "
-                    "Ctrl+←/→ page  ·  Ctrl+↑/↓ chunk start/end  ·  Ctrl+Home start  ·  "
-                    "Ctrl+S strict  ·  Ctrl+K sound  ·  Ctrl+D dictionary  ·  Ctrl+Shift+D clear  ·  "
-                    "Ctrl+Q quit  ·  Ctrl+E menu")
-        return base
+            return keys(("esc", "pause"), ("ctrl+f", "finish"), ("ctrl+←→", "page"),
+                        ("ctrl+↑↓", "chunk start/end"), ("ctrl+home", "book start"),
+                        ("ctrl+r", "restart"), ("ctrl+d", "define"), ("ctrl+s", "strict"),
+                        ("ctrl+k", "sound"), ("ctrl+e", "menu"), ("ctrl+q", "quit"))
+        return keys(("esc", "pause"), ("ctrl+r", "restart"), ("ctrl+d", "define"),
+                    ("ctrl+s", "strict"), ("ctrl+k", "sound"), ("ctrl+e", "menu"), ("ctrl+q", "quit"))
 
     def _update_book_progress_label(self) -> None:
         label = self.query_one("#book-progress-val", Label)
@@ -316,7 +317,7 @@ class LessonScreen(Screen):
         s = self._scorer
         target = s.target
         pos = s.position
-        typed = f"[bold green]{escape(target[:pos])}[/]"
+        typed = f"[$success]{escape(target[:pos])}[/]"
         cursor = ""
         rest = ""
         if pos < len(target):
@@ -330,8 +331,8 @@ class LessonScreen(Screen):
     def _cursor_markup(char: str) -> str:
         # a highlighted "\n" is invisible, so show a return glyph before the real line break
         if char == "\n":
-            return "[bold on red]↵[/]\n"
-        return f"[bold on red]{escape(char)}[/]"
+            return f"{CURSOR}↵[/]\n"
+        return f"{CURSOR}{escape(char)}[/]"
 
     def _style_rest_with_mistake_highlight(self, text: str) -> str:
         if not self._missed_words:
@@ -355,7 +356,7 @@ class LessonScreen(Screen):
         s = self._scorer
         target = s.target
         pos = s.position
-        typed = f"[bold green]{escape(target[:pos])}[/]"
+        typed = f"[$success]{escape(target[:pos])}[/]"
         cursor = ""
         rest_markup = ""
         if pos < len(target):

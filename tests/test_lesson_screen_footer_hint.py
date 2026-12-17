@@ -41,9 +41,9 @@ def test_non_book_footer_lists_core_shortcuts_and_new_toggles(tmp_path):
             await pilot.pause()
             footer = app.screen.query_one("#footer-hint", Static)
             text = str(footer.renderable) if hasattr(footer, "renderable") else str(footer.content)
-            for expected in ("Ctrl+R", "Ctrl+Q", "Ctrl+E", "Ctrl+S", "Ctrl+K"):
+            for expected in ("ctrl+r", "ctrl+q", "ctrl+e", "ctrl+s", "ctrl+k"):
                 assert expected in text
-            assert "Ctrl+F" not in text  # finish_session is book-mode only
+            assert "ctrl+f" not in text  # finish_session is book-mode only
 
     asyncio.run(run())
     storage.close()
@@ -61,9 +61,9 @@ def test_book_mode_footer_includes_finish_shortcut(tmp_path):
             await pilot.pause()
             footer = app.screen.query_one("#footer-hint", Static)
             text = str(footer.content)
-            assert "Ctrl+F" in text
-            assert "Ctrl+S" in text
-            assert "Ctrl+K" in text
+            assert "ctrl+f" in text
+            assert "ctrl+s" in text
+            assert "ctrl+k" in text
 
     asyncio.run(run())
     storage.close()

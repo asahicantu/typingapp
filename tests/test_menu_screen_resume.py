@@ -2,7 +2,7 @@ import asyncio
 import datetime
 from pathlib import Path
 from textual.app import App
-from textual.widgets import Label, Select, Button
+from textual.widgets import Label
 
 APP_TCSS_PATH = str(Path(__file__).resolve().parent.parent / "typingapp" / "app.tcss")
 
@@ -50,16 +50,11 @@ def test_menu_preview_refreshes_after_returning_from_settings(tmp_path):
             preview = app.screen.query_one("#next-lesson-label", Label)
             assert str(preview.content) == "Next: Words"
 
-            app.push_screen(SettingsScreen())
+            await pilot.press("o")  # open settings; the "content" row is highlighted first
             await pilot.pause()
-            sel = app.screen.query_one("#sel-content", Select)
-            sel.value = "literature"
-            await pilot.pause()
-
-            save_btn = app.screen.query_one("#btn-save", Button)
-            save_btn.scroll_visible(animate=False)
-            await pilot.pause()
-            await pilot.click("#btn-save")
+            assert isinstance(app.screen, SettingsScreen)
+            await pilot.press("right", "right", "right")  # words → sentences → random → literature
+            await pilot.press("escape")
             await pilot.pause()
 
             preview_after = app.screen.query_one("#next-lesson-label", Label)

@@ -2,7 +2,7 @@ import asyncio
 from pathlib import Path
 from unittest.mock import patch
 from textual.app import App
-from textual.widgets import Input, Label, ListView
+from textual.widgets import Input, Label
 
 APP_TCSS_PATH = str(Path(__file__).resolve().parent.parent / "typingapp" / "app.tcss")
 
@@ -33,8 +33,16 @@ def _make_app(storage, epub_folder=""):
     return TestApp()
 
 
+async def _activate_setting(pilot, app, row_id):
+    olist = app.screen.query_one("#settings-list")
+    olist.focus()
+    olist.highlighted = olist.get_option_index(row_id)
+    await pilot.press("enter")
+    await pilot.pause()
+
+
 def test_selecting_first_search_result_immediately_pins_book(tmp_path):
-    # regression: ListView.clear() resets .index to None, so a search result render that
+    # regression: clearing the result list resets the highlight, so a search result render that
     # doesn't re-highlight the first item leaves Enter/select-cursor a no-op until the user
     # manually presses an arrow key first.
     storage = Storage(tmp_path / "test.db")
@@ -47,8 +55,7 @@ def test_selecting_first_search_result_immediately_pins_book(tmp_path):
              patch("typingapp.engine.gutenberg.fetch_full_text", return_value="Some book text here."):
             async with app.run_test() as pilot:
                 await pilot.pause()
-                app.screen.query_one("#btn-browse-books").press()
-                await pilot.pause()
+                await _activate_setting(pilot, app, "find_book")
 
                 # Browsing no longer auto-searches on mount (that surfaced an unfiltered,
                 # irrelevant default catalog listing) — the user must type a query first.
@@ -56,15 +63,15 @@ def test_selecting_first_search_result_immediately_pins_book(tmp_path):
                 search_input.value = "pride"
                 app.screen._run_search("pride")
 
-                list_view = app.screen.query_one("#results-list", ListView)
+                results = app.screen.query_one("#results-list")
                 for _ in range(50):
                     await pilot.pause()
-                    if list_view.index is not None:
+                    if results.highlighted is not None:
                         break
                     await asyncio.sleep(0.05)
-                assert list_view.index == 0
+                assert results.highlighted == 0
 
-                list_view.action_select_cursor()
+                await pilot.press("down", "enter")  # leave the search prompt, pick the first result
                 await pilot.pause()
 
     asyncio.run(run())
@@ -87,11 +94,9 @@ def test_browsing_does_not_run_an_unfiltered_default_search(tmp_path):
         with patch("typingapp.screens.book_search.search_books", return_value=[book]) as mock_search:
             async with app.run_test() as pilot:
                 await pilot.pause()
-                app.screen.query_one("#btn-browse-books").press()
-                await pilot.pause()
+                await _activate_setting(pilot, app, "find_book")
 
-                list_view = app.screen.query_one("#results-list", ListView)
-                assert list_view.index is None
+                assert app.screen.query_one("#results-list").highlighted is None
                 mock_search.assert_not_called()
 
     asyncio.run(run())
@@ -109,8 +114,7 @@ def test_gutenberg_search_runs_off_the_ui_thread_and_shows_warning_when_empty(tm
         with patch("typingapp.screens.book_search.search_books", return_value=[]):
             async with app.run_test() as pilot:
                 await pilot.pause()
-                app.screen.query_one("#btn-browse-books").press()
-                await pilot.pause()
+                await _activate_setting(pilot, app, "find_book")
 
                 app.screen._run_search("nonexistent query")
 
@@ -138,10 +142,26 @@ def test_clear_selection_resets_selected_book_id(tmp_path):
         with patch("typingapp.screens.book_search.search_books", return_value=[]):
             async with app.run_test() as pilot:
                 await pilot.pause()
-                app.screen.query_one("#btn-clear-book").press()
-                await pilot.pause()
+                await _activate_setting(pilot, app, "stop_reading")
 
     asyncio.run(run())
 
     assert app.config.selected_book_id == ""
+    storage.close()
+
+
+def test_search_prompt_accepts_slash_and_letters(tmp_path):
+    # "/" and j/k are list shortcuts on this screen; while typing a query they must stay text.
+    storage = Storage(tmp_path / "test.db")
+    app = _make_app(storage)
+
+    async def run():
+        with patch("typingapp.screens.book_search.search_books", return_value=[]):
+            async with app.run_test() as pilot:
+                await pilot.pause()
+                await _activate_setting(pilot, app, "find_book")
+                await pilot.press(*"a/jk")
+                assert app.screen.query_one("#search-input", Input).value == "a/jk"
+
+    asyncio.run(run())
     storage.close()

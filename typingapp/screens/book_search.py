@@ -2,18 +2,20 @@ from __future__ import annotations
 from textual import work
 from textual.app import ComposeResult
 from textual.screen import Screen
-from textual.widgets import Static, Input, ListView, ListItem, Label, Button
+from textual.widgets import Input, Label, OptionList
 from textual.containers import Vertical
+from textual.markup import escape
 
 from typingapp.engine.epub_source import scan_epub_folder, epub_book_id
 from typingapp.engine.gutenberg import search_books
+from typingapp.screens._ui import KeyList, Option, header, key_line
 
 SEARCH_DEBOUNCE_SECONDS = 0.4
 MIN_QUERY_LENGTH = 2
 
 
 class BookSearchScreen(Screen):
-    BINDINGS = [("escape", "go_back", "Back")]
+    BINDINGS = [("escape", "go_back", "Back"), ("down", "to_results", "Results"), ("slash", "to_search", "Search")]
 
     def __init__(self, on_select) -> None:
         super().__init__()
@@ -22,17 +24,13 @@ class BookSearchScreen(Screen):
         self._current_query: str = ""
 
     def compose(self) -> ComposeResult:
-        with Vertical():
-            yield Static("📚  Browse Books", classes="menu-title")
-            yield Static(
-                "Searches Project Gutenberg (needs internet) and your local EPUB folder, if configured.",
-                classes="section-desc",
-            )
-            yield Input(placeholder="Search by title or author...", id="search-input")
-            yield Label("", id="search-status", classes="stat-label")
-            yield Label("", id="epub-warning", classes="stat-label")
-            yield ListView(id="results-list")
-            yield Button("✕  Cancel", id="btn-cancel")
+        yield header("books", "find")
+        with Vertical(classes="body"):
+            yield Input(placeholder="title or author…", id="search-input", classes="prompt")
+            yield Label("", id="search-status", classes="dim")
+            yield Label("", id="epub-warning", classes="warn")
+            yield KeyList(id="results-list")
+        yield key_line(("type", "search"), ("↓", "results"), ("enter", "pick"), ("/", "back to search"), ("esc", "back"))
 
     def on_mount(self) -> None:
         self._update_epub_folder_warning()
@@ -44,7 +42,7 @@ class BookSearchScreen(Screen):
         cfg = self.app.config       # type: ignore[attr-defined]
         warning = self.query_one("#epub-warning", Label)
         if cfg.epub_folder and not scan_epub_folder(cfg.epub_folder):
-            warning.update(f"⚠ No local EPUB files found in {cfg.epub_folder}")
+            warning.update(escape(f"⚠ No local EPUB files found in {cfg.epub_folder}"))
         else:
             warning.update("")
 
@@ -117,24 +115,27 @@ class BookSearchScreen(Screen):
         self._render_results()
 
     def _render_results(self) -> None:
-        list_view = self.query_one("#results-list", ListView)
-        list_view.clear()
-        if not self._results:
-            list_view.append(ListItem(Label("(no matches)")))
-            return
+        olist = self.query_one("#results-list", KeyList)
+        olist.clear_options()
         for result in self._results:
-            list_view.append(ListItem(Label(f"[{result['source']}] {result['title']} — {result['author']}")))
-        list_view.index = 0  # clear() resets index to None; re-highlight the first result
+            olist.add_option(Option(
+                f"[b]{escape(result['title'])}[/] [dim]— {escape(result['author'])} · {result['source']}[/]"
+            ))
+        if self._results:
+            olist.highlighted = 0
 
-    def on_list_view_selected(self, event: ListView.Selected) -> None:
-        index = self.query_one("#results-list", ListView).index
-        if index is None or index >= len(self._results):
+    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
+        index = event.option_index
+        if index >= len(self._results):
             return
         self._on_select(self._results[index])
 
-    def on_button_pressed(self, event: Button.Pressed) -> None:
-        if event.button.id == "btn-cancel":
-            self.app.pop_screen()
+    def action_to_results(self) -> None:
+        if self._results and self.query_one("#search-input", Input).has_focus:
+            self.query_one("#results-list", KeyList).focus()
+
+    def action_to_search(self) -> None:
+        self.query_one("#search-input", Input).focus()
 
     def action_go_back(self) -> None:
         self.app.pop_screen()

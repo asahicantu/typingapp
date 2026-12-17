@@ -2,11 +2,13 @@ from __future__ import annotations
 import datetime
 from textual.app import ComposeResult
 from textual.screen import Screen
-from textual.widgets import Static, Button, Switch, Select, Label, Input
-from textual.containers import Vertical, Horizontal, ScrollableContainer
+from textual.widgets import Static, Input, OptionList
+from textual.containers import Vertical
+from textual.markup import escape
 from typingapp.config import save_config
 from typingapp.engine.book_text import page_info, CONTENT_TYPE_LABELS, fetch_and_cache_book
 from typingapp.engine.epub_source import scan_epub_folder
+from typingapp.screens._ui import KeyList, Option, header, key_line
 
 
 def _book_display_text(app) -> str:
@@ -37,189 +39,202 @@ def _epub_folder_status(folder: str) -> str:
     return f"✓ {len(books)} EPUB file(s) found"
 
 
+CONTENT_TYPES = ["words", "sentences", "random_sentences", "literature", "code", "custom"]
+LANGUAGES = [("en", "English"), ("es", "Español"), ("fr", "Français"), ("no", "Norsk")]
+DURATIONS = [30, 60, 120]
+WORD_COUNTS = [0, 10, 15, 20, 25, 30, 40, 50, 60, 80, 100]
+DIFFICULTIES = [0] + list(range(1, 11))  # 0 = auto (adaptive)
+TOGGLES = {
+    "strict_mode": "strict mode",
+    "key_sounds": "key sounds",
+    "show_live_wpm": "live wpm",
+    "show_hints": "adaptive hints",
+    "highlight_past_mistakes": "highlight past mistakes",
+}
+# (row id, label) — None ids are section headings. Order is the on-screen order.
+LAYOUT = [
+    (None, "lesson"),
+    ("content_type", "content"),
+    ("language", "language"),
+    ("session_duration", "duration"),
+    ("difficulty", "difficulty"),
+    ("word_count_override", "words per lesson"),
+    (None, "typing"),
+    ("strict_mode", TOGGLES["strict_mode"]),
+    ("key_sounds", TOGGLES["key_sounds"]),
+    (None, "display"),
+    ("show_live_wpm", TOGGLES["show_live_wpm"]),
+    ("show_hints", TOGGLES["show_hints"]),
+    ("highlight_past_mistakes", TOGGLES["highlight_past_mistakes"]),
+    (None, "books"),
+    ("reading", "reading"),
+    ("find_book", "find a book…"),
+    ("library", "my books…"),
+    ("stop_reading", "stop reading this book"),
+    ("epub_folder", "local epub folder"),
+]
+LABEL_WIDTH = 26
+
+
+def _cycle(values: list, current, step: int):
+    i = values.index(current) if current in values else 0
+    return values[(i + step) % len(values)]
+
+
 class SettingsScreen(Screen):
-    BINDINGS = [("escape", "go_back", "Back")]
+    BINDINGS = [
+        ("escape", "go_back", "Back"),
+        ("left,h", "change(-1)", "Previous value"),
+        ("right,l,space", "change(1)", "Next value"),
+    ]
 
     def compose(self) -> ComposeResult:
-        cfg = self.app.config       # type: ignore[attr-defined]
-        with ScrollableContainer():
-            yield Static("⚙  Settings", classes="menu-title")
-            yield Static("")
+        yield header("settings")
+        with Vertical(classes="body"):
+            yield KeyList(*self._options(), id="settings-list")
+            yield Static("", id="settings-notes", classes="dim")
+            yield Input(placeholder="/path/to/epub/folder", id="input-epub-folder", classes="prompt")
+        yield key_line(("↑↓", "move"), ("←→", "change"), ("enter", "change / open"), ("esc", "back"))
 
-            yield Static("TYPING BEHAVIOR", classes="stat-label")
-            with Horizontal(classes="setting-row"):
-                yield Label("Strict mode (block on error)")
-                yield Switch(value=cfg.strict_mode, id="sw-strict")
-            yield Static("When ON: you must fix each error before continuing.", classes="stat-label")
-            yield Static("")
-
-            yield Static("LESSON DEFAULTS", classes="stat-label")
-            with Horizontal(classes="setting-row"):
-                yield Label("Content type")
-                yield Select(
-                    options=[
-                        ("Words", "words"), ("Sentences", "sentences"),
-                        ("Random Sentences", "random_sentences"), ("Literature", "literature"),
-                        ("Code", "code"), ("Custom", "custom"),
-                    ],
-                    value=cfg.content_type,
-                    id="sel-content",
-                )
-            with Horizontal(classes="setting-row"):
-                yield Label("Session duration (seconds)")
-                yield Select(
-                    options=[("30s", 30), ("60s", 60), ("120s", 120)],
-                    value=cfg.session_duration,
-                    id="sel-duration",
-                )
-            with Horizontal(classes="setting-row"):
-                yield Label("Language")
-                yield Select(
-                    options=[("English", "en"), ("Espanol", "es"), ("Francais", "fr"), ("Norsk", "no")],
-                    value=cfg.language,
-                    id="sel-language",
-                )
-            yield Static("")
-
-            yield Static("DIFFICULTY & WORD COUNT", classes="stat-label")
-            with Horizontal(classes="setting-row"):
-                yield Label("Manual difficulty (disable auto-adaptive)")
-                yield Switch(value=cfg.manual_difficulty, id="sw-manual-difficulty")
-            with Horizontal(classes="setting-row"):
-                yield Label("Difficulty level")
-                yield Select(
-                    options=[(str(n), n) for n in range(1, 11)],
-                    value=cfg.difficulty if cfg.difficulty else 1,
-                    id="sel-difficulty",
-                )
-            with Horizontal(classes="setting-row"):
-                yield Label("Words per lesson")
-                yield Select(
-                    options=[("Auto (by difficulty)", 0)] + [(str(n), n) for n in (10, 15, 20, 25, 30, 40, 50, 60, 80, 100)],
-                    value=cfg.word_count_override,
-                    id="sel-word-count",
-                )
-            yield Static("")
-
-            yield Static("📖  E-BOOK READING  (applies when Content type = Literature)", classes="stat-label")
-            yield Static(
-                "Search Project Gutenberg or import from a local folder — pick one book "
-                "to read from start to finish, one typing session at a time.",
-                classes="section-desc",
-            )
-            with Horizontal(classes="setting-row"):
-                yield Label("Local EPUB folder")
-                yield Input(value=cfg.epub_folder, placeholder="/path/to/epub/folder", id="input-epub-folder")
-            yield Static(_epub_folder_status(cfg.epub_folder), id="epub-folder-status", classes="stat-label")
-            with Horizontal(classes="setting-row"):
-                yield Label("Currently reading")
-                yield Static(_book_display_text(self.app), id="selected-book-val")
-            yield Static(_book_mismatch_warning(self.app, cfg.content_type), id="book-mismatch-warning", classes="stat-label")
-            with Horizontal(classes="setting-row"):
-                yield Button("🔎  Find a New Book", id="btn-browse-books", variant="primary")
-                yield Button("📚  My Books", id="btn-open-library")
-                yield Button("✕  Stop Reading This Book", id="btn-clear-book")
-            yield Static("")
-
-            yield Static("DISPLAY", classes="stat-label")
-            with Horizontal(classes="setting-row"):
-                yield Label("Show live WPM")
-                yield Switch(value=cfg.show_live_wpm, id="sw-wpm")
-            with Horizontal(classes="setting-row"):
-                yield Label("Show adaptive hints")
-                yield Switch(value=cfg.show_hints, id="sw-hints")
-            with Horizontal(classes="setting-row"):
-                yield Label("Key sounds")
-                yield Switch(value=cfg.key_sounds, id="sw-sound")
-            with Horizontal(classes="setting-row"):
-                yield Label("Highlight previously mistyped words")
-                yield Switch(value=cfg.highlight_past_mistakes, id="sw-highlight-mistakes")
-            yield Static("")
-
-            yield Button("💾  Save & Back", id="btn-save", variant="primary")
-            yield Button("✕  Cancel", id="btn-cancel")
-
-    def on_switch_changed(self, event: Switch.Changed) -> None:
-        if event.switch.id == "sw-sound" and event.value:
-            app = self.app          # type: ignore[attr-defined]
-            app.sound.play_correct()
-
-    def on_select_changed(self, event: Select.Changed) -> None:
-        if event.select.id == "sel-content" and event.value != Select.BLANK:
-            self._refresh_book_mismatch_warning(event.value)
-
-    def on_input_changed(self, event: Input.Changed) -> None:
-        if event.input.id == "input-epub-folder":
-            self.query_one("#epub-folder-status", Static).update(_epub_folder_status(event.value))
+    def on_mount(self) -> None:
+        self.query_one("#input-epub-folder", Input).display = False
+        self.query_one("#settings-list", KeyList).highlighted = 1
+        self._refresh_notes()
 
     def on_screen_resume(self) -> None:
-        # My Books may have changed the currently-reading book while this screen was
-        # suspended underneath it — on_mount only fires once, on_show doesn't re-fire on resume.
+        # My Books / Find a book may have changed the current book while we were underneath them.
+        self._refresh()
+
+    # ---- rendering -------------------------------------------------------------------------
+
+    def _value(self, key: str) -> str:
         app = self.app       # type: ignore[attr-defined]
-        self.query_one("#selected-book-val", Static).update(_book_display_text(app))
-        self._refresh_book_mismatch_warning(self.query_one("#sel-content", Select).value)
+        cfg = app.config
+        if key == "content_type":
+            return CONTENT_TYPE_LABELS.get(cfg.content_type, cfg.content_type).lower()
+        if key == "language":
+            return dict(LANGUAGES).get(cfg.language, cfg.language)
+        if key == "session_duration":
+            return f"{cfg.session_duration}s"
+        if key == "difficulty":
+            return f"level {cfg.difficulty}" if cfg.manual_difficulty else f"auto (level {app.adaptive.current_level})"
+        if key == "word_count_override":
+            return str(cfg.word_count_override) if cfg.word_count_override else "auto"
+        if key in TOGGLES:
+            return "[b $success]on[/]" if getattr(cfg, key) else "[dim]off[/]"
+        if key == "reading":
+            return escape(_book_display_text(app))
+        if key == "epub_folder":
+            return escape(cfg.epub_folder) if cfg.epub_folder else "[dim](not set)[/]"
+        return ""
 
-    def _refresh_book_mismatch_warning(self, content_type: str) -> None:
-        self.query_one("#book-mismatch-warning", Static).update(
-            _book_mismatch_warning(self.app, content_type)
-        )
+    def _prompt(self, key: str | None, label: str):
+        if key is None:
+            spacer = "" if label == LAYOUT[0][1] else "\n"
+            return f"{spacer}[b $primary]{label}[/]"
+        return f"  {label:<{LABEL_WIDTH}}{self._value(key)}"
 
-    def on_button_pressed(self, event: Button.Pressed) -> None:
-        if event.button.id == "btn-save":
-            cfg = self.app.config       # type: ignore[attr-defined]
-            cfg.strict_mode = self.query_one("#sw-strict", Switch).value
-            cfg.show_live_wpm = self.query_one("#sw-wpm", Switch).value
-            cfg.show_hints = self.query_one("#sw-hints", Switch).value
-            cfg.key_sounds = self.query_one("#sw-sound", Switch).value
-            cfg.highlight_past_mistakes = self.query_one("#sw-highlight-mistakes", Switch).value
-            sel_content = self.query_one("#sel-content", Select)
-            if sel_content.value != Select.BLANK:
-                cfg.content_type = sel_content.value
-            sel_dur = self.query_one("#sel-duration", Select)
-            if sel_dur.value != Select.BLANK:
-                cfg.session_duration = sel_dur.value
-            sel_lang = self.query_one("#sel-language", Select)
-            if sel_lang.value != Select.BLANK:
-                cfg.language = sel_lang.value
-            cfg.manual_difficulty = self.query_one("#sw-manual-difficulty", Switch).value
-            sel_difficulty = self.query_one("#sel-difficulty", Select)
-            if sel_difficulty.value != Select.BLANK:
-                cfg.difficulty = sel_difficulty.value
-            sel_word_count = self.query_one("#sel-word-count", Select)
-            if sel_word_count.value != Select.BLANK:
-                cfg.word_count_override = sel_word_count.value
-            cfg.epub_folder = self.query_one("#input-epub-folder", Input).value
-            save_config(cfg)
-            self.app.pop_screen()
-        elif event.button.id == "btn-cancel":
-            self.app.pop_screen()
-        elif event.button.id == "btn-browse-books":
+    def _options(self) -> list[Option]:
+        return [Option(self._prompt(key, label), id=key, disabled=key is None) for key, label in LAYOUT]
+
+    def _refresh(self) -> None:
+        olist = self.query_one("#settings-list", KeyList)
+        for key, label in LAYOUT:
+            if key is not None:
+                olist.replace_option_prompt(key, self._prompt(key, label))
+        self._refresh_notes()
+
+    def _refresh_notes(self) -> None:
+        cfg = self.app.config       # type: ignore[attr-defined]
+        notes = [n for n in (_book_mismatch_warning(self.app, cfg.content_type),
+                             _epub_folder_status(cfg.epub_folder)) if n]
+        self.query_one("#settings-notes", Static).update("\n".join(escape(n) for n in notes))
+
+    # ---- interaction -----------------------------------------------------------------------
+
+    def _highlighted_key(self) -> str | None:
+        olist = self.query_one("#settings-list", KeyList)
+        if olist.highlighted is None:
+            return None
+        return olist.get_option_at_index(olist.highlighted).id
+
+    def action_change(self, step: int) -> None:
+        key = self._highlighted_key()
+        if key is not None and self._change(key, step):
+            save_config(self.app.config)        # type: ignore[attr-defined]
+            self._refresh()
+
+    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
+        key = event.option.id
+        if key == "find_book":
             from typingapp.screens.book_search import BookSearchScreen
             self.app.push_screen(BookSearchScreen(on_select=self._pin_book))
-        elif event.button.id == "btn-open-library":
+        elif key in ("library", "reading"):
             from typingapp.screens.library import LibraryScreen
             self.app.push_screen(LibraryScreen())
-        elif event.button.id == "btn-clear-book":
-            app = self.app          # type: ignore[attr-defined]
-            app.config.selected_book_id = ""
-            save_config(app.config)
-            self.query_one("#selected-book-val", Static).update(_book_display_text(app))
-            self._refresh_book_mismatch_warning(self.query_one("#sel-content", Select).value)
+        elif key == "stop_reading":
+            self.app.config.selected_book_id = ""       # type: ignore[attr-defined]
+            save_config(self.app.config)                # type: ignore[attr-defined]
+            self._refresh()
+        elif key == "epub_folder":
+            field = self.query_one("#input-epub-folder", Input)
+            field.value = self.app.config.epub_folder   # type: ignore[attr-defined]
+            field.display = True
+            field.focus()
+        else:
+            self.action_change(1)
+
+    def _change(self, key: str, step: int) -> bool:
+        app = self.app       # type: ignore[attr-defined]
+        cfg = app.config
+        if key in TOGGLES:
+            setattr(cfg, key, not getattr(cfg, key))
+            if key == "key_sounds" and cfg.key_sounds:
+                app.sound.play_correct()
+        elif key == "content_type":
+            cfg.content_type = _cycle(CONTENT_TYPES, cfg.content_type, step)
+        elif key == "language":
+            cfg.language = _cycle([code for code, _ in LANGUAGES], cfg.language, step)
+        elif key == "session_duration":
+            cfg.session_duration = _cycle(DURATIONS, cfg.session_duration, step)
+        elif key == "word_count_override":
+            cfg.word_count_override = _cycle(WORD_COUNTS, cfg.word_count_override, step)
+        elif key == "difficulty":
+            current = cfg.difficulty if cfg.manual_difficulty else 0
+            new = _cycle(DIFFICULTIES, current, step)
+            cfg.manual_difficulty = new != 0
+            if new:
+                cfg.difficulty = new
+        else:
+            return False
+        return True
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        cfg = self.app.config       # type: ignore[attr-defined]
+        cfg.epub_folder = event.value.strip()
+        save_config(cfg)
+        self._close_prompt()
+        self._refresh()
+
+    def _close_prompt(self) -> None:
+        self.query_one("#input-epub-folder", Input).display = False
+        self.query_one("#settings-list", KeyList).focus()
 
     def _pin_book(self, result: dict) -> None:
         app = self.app          # type: ignore[attr-defined]
         ok = fetch_and_cache_book(app.storage, app.config.language, result, datetime.datetime.now().isoformat())
+        self.app.pop_screen()
         if not ok:
-            self.query_one("#selected-book-val", Static).update(
-                f"⚠ Couldn't load '{result['title']}' — book not cached"
+            self.query_one("#settings-notes", Static).update(
+                escape(f"⚠ Couldn't load '{result['title']}' — book not cached")
             )
-            self.app.pop_screen()
             return
         app.config.selected_book_id = result["book_id"]
         save_config(app.config)
-        self.app.pop_screen()
-        self.query_one("#selected-book-val", Static).update(_book_display_text(app))
-        self._refresh_book_mismatch_warning(self.query_one("#sel-content", Select).value)
+        self._refresh()
 
     def action_go_back(self) -> None:
+        if self.query_one("#input-epub-folder", Input).display:
+            self._close_prompt()
+            return
         self.app.pop_screen()

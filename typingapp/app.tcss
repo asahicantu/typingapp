@@ -1,121 +1,161 @@
+/* One look for every screen: a breadcrumb line on top, the body, a key-hint line at the
+   bottom. Colours come only from the theme ($primary, $accent, ...) set in app.py. */
+
 Screen {
-    background: #0d0d0d;
+    background: $background;
+    color: $foreground;
+    padding: 1 3;
 }
 
-.stat-label {
-    color: #888888;
-}
+/* ---- shared building blocks (screens/_ui.py) ---------------------------------------- */
 
-.stat-value {
-    color: #ffffff;
-    text-style: bold;
-}
-
-.wpm-value { color: #f9c74f; }
-.acc-value { color: #90be6d; }
-.time-value { color: #43b0f1; }
-.err-value { color: #c77dff; }
-.finger-hint-value { color: #43b0f1; text-style: italic; }
-
-.hint-bar {
-    background: #1a1a2e;
-    border: tall #2a2a4e;
-    color: #43b0f1;
-    padding: 0 1;
-}
-
-.correct { color: #90be6d; }
-.error   { background: #ff6b6b; color: #ffffff; }
-.pending { color: #555555; }
-
-.menu-title {
-    color: #f9c74f;
-    text-style: bold;
-}
-
-.section-title {
-    color: #43b0f1;
-    text-style: bold;
-    margin: 1 0 0 0;
-}
-
-.section-desc {
-    color: #888888;
-    text-style: italic;
-    margin: 0 0 1 0;
-}
-
-#results-cards {
-    height: auto;
-    max-height: 20;
-}
-
-.result-card {
-    width: 1fr;
-    height: 20;
-    border: round #333333;
-    padding: 1 2;
-    margin: 0 1 0 0;
-}
-
-.result-card:focus {
-    border: round #43b0f1;
-}
-
-#menu-box {
-    width: 40;
-    padding: 2 4;
-    border: tall #333333;
-}
-
-#menu-box Button {
-    width: 100%;
-    margin: 0 0 1 0;
-}
-
-.nav-hint {
-    color: #666666;
-    text-style: italic;
-    text-align: center;
-    width: 100%;
-}
-
-#results-commands {
-    height: auto;
-    align: center middle;
-    width: 100%;
-}
-
-.command-item {
-    color: #43b0f1;
-    text-style: bold;
-    width: auto;
-    margin: 0 2 0 2;
-}
-
-.setting-row {
-    height: auto;
-    margin: 0 0 1 0;
-    align: left middle;
-    width: 100%;
-}
-
-.setting-row Label {
-    width: 2fr;
-}
-
-.setting-row Switch,
-.setting-row Select {
-    width: 1fr;
-}
-
-#stats-bar {
+.crumbs {
+    color: $text-muted;
     height: 1;
     margin: 0 0 1 0;
 }
 
+.body {
+    height: 1fr;
+}
+
+.keys {
+    color: $text-muted;
+    height: auto;
+    margin: 1 0 0 0;
+}
+
+.title {
+    color: $accent;
+    text-style: bold;
+    margin: 0 0 1 0;
+}
+
+.section {
+    margin: 1 0 0 0;
+}
+
+.headline {
+    margin: 0 0 0 0;
+}
+
+.dim {
+    color: $text-muted;
+}
+
+.warn {
+    color: $warning;
+    height: auto;
+}
+
+/* Lists: plain text rows, no box. The highlighted row is the only thing that lights up. */
+OptionList {
+    background: transparent;
+    border: none;
+    padding: 0;
+    height: auto;
+    max-height: 1fr;
+}
+
+OptionList:focus {
+    border: none;
+    background-tint: transparent;
+}
+
+OptionList > .option-list--option-highlighted {
+    background: $panel;
+    color: $foreground;
+    text-style: none;
+}
+
+OptionList:focus > .option-list--option-highlighted {
+    background: $panel;
+    text-style: bold;
+}
+
+OptionList > .option-list--option-disabled {
+    color: $foreground;
+}
+
+/* Text entry looks like a shell prompt: one line, no box. */
+Input.prompt {
+    border: none;
+    border-left: thick $accent;
+    background: $surface;
+    padding: 0 1;
+    height: 1;
+    margin: 0 0 1 0;
+}
+
+TextArea {
+    border: none;
+    border-left: thick $accent;
+    background: $surface;
+    height: 1fr;
+}
+
+/* ---- menu ------------------------------------------------------------------------- */
+
+MenuScreen {
+    align: center middle;
+}
+
+#menu-box {
+    width: 48;
+    height: auto;
+}
+
+#menu-list {
+    margin: 1 0 0 0;
+}
+
+MenuScreen .keys {
+    width: 48;
+}
+
+/* ---- settings ----------------------------------------------------------------------- */
+
+#settings-notes {
+    height: auto;
+    margin: 1 0 0 0;
+}
+
+/* ---- lesson ------------------------------------------------------------------------- */
+
+.stat-label {
+    color: $text-muted;
+}
+
+.stat-value {
+    color: $foreground;
+    text-style: bold;
+}
+
+.wpm-value { color: $accent; }
+.acc-value { color: $success; }
+.time-value { color: $primary; }
+.err-value { color: $error; }
+.finger-hint-value { color: $primary; text-style: italic; }
+
+.hint-bar {
+    color: $primary;
+    height: auto;
+}
+
+#stats-bar {
+    height: 1;
+}
+
+#progress-bar {
+    margin: 1 0 0 0;
+}
+
+#progress-bar Bar {
+    width: 1fr;
+}
+
 #text-scroll {
-    border: tall #333333;
+    border-left: thick $panel;
     padding: 1 2;
     margin: 1 0;
     height: 1fr;
@@ -123,12 +163,16 @@ Screen {
     min-height: 5;
 }
 
+#text-scroll:focus {
+    border-left: thick $primary 40%;
+}
+
 #text-display {
     height: auto;
 }
 
 #dictionary-panel {
-    border: tall #333333;
+    border-left: thick $panel;
     padding: 0 2;
     margin: 0 0 1 0;
     height: auto;
@@ -136,7 +180,7 @@ Screen {
 }
 
 #dictionary-panel:focus {
-    border: tall #43b0f1;
+    border-left: thick $accent;
 }
 
 #dictionary-panel.dictionary-panel-empty {
@@ -147,6 +191,5 @@ Screen {
 }
 
 #dictionary-panel-content {
-    color: #ffffff;
     height: auto;
 }
