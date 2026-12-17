@@ -28,7 +28,7 @@ def test_keyboard_drawing_adapts_to_language():
 
 def test_bracket_and_backslash_keys_render_literally():
     # regression: markup strings swallowed "[" and "\" key labels
-    assert "[  ]" in render("[", "en").plain
+    assert " [   ] " in render("[", "en").plain
     assert "\\" in render("\\", "no").plain
 
 

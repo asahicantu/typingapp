@@ -97,3 +97,4 @@ def test_page_info_at_start_and_end():
     page, total_pages, pct = page_info(1000, 1000)
     assert page == total_pages
     assert pct == 100
+    assert page_info(CHARS_PER_PAGE * 3, CHARS_PER_PAGE * 3)[:2] == (3, 3)

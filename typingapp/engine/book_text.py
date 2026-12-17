@@ -143,8 +143,9 @@ def _cut_oversized_block(block: str, target_word_count: int) -> tuple[str, int]:
 def page_info(total_chars: int, current_offset: int) -> tuple[int, int, float]:
     total_chars = max(total_chars, 1)
     current_offset = max(0, min(current_offset, total_chars))
-    page = current_offset // CHARS_PER_PAGE + 1
     total_pages = max(1, math.ceil(total_chars / CHARS_PER_PAGE))
+    # the end of a book whose length is a whole number of pages is still its last page
+    page = min(current_offset // CHARS_PER_PAGE + 1, total_pages)
     pct = (current_offset / total_chars) * 100
     return page, total_pages, pct
 

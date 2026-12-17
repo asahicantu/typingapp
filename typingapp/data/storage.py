@@ -159,6 +159,50 @@ class Storage:
         ).fetchone()
         return dict(row) if row else {"best_wpm": 0, "avg_accuracy": 0, "total": 0}
 
+    def fetch_totals(self) -> dict[str, Any]:
+        """Lifetime numbers for the statistics screen (all None/0 when there are no sessions)."""
+        row = self._conn.execute(
+            "SELECT COUNT(*) AS total, COALESCE(SUM(duration_seconds), 0) AS seconds, "
+            "AVG(wpm) AS avg_wpm, MAX(wpm) AS best_wpm, AVG(accuracy) AS avg_accuracy FROM sessions"
+        ).fetchone()
+        return dict(row)
+
+    def fetch_sessions_per_day(self, days: int = 84) -> dict[str, int]:
+        """{"YYYY-MM-DD": session count} for the last `days` days that had any practice."""
+        rows = self._conn.execute(
+            "SELECT substr(timestamp, 1, 10) AS day, COUNT(*) AS n FROM sessions "
+            "WHERE day >= date('now', 'localtime', ?) GROUP BY day",
+            (f"-{days} days",),
+        ).fetchall()
+        return {r["day"]: r["n"] for r in rows}
+
+    def fetch_stats_by_type(self, recent: int = 5) -> list[dict[str, Any]]:
+        """Per content type: totals, the level of its latest session and its best wpm over the
+        last `recent` sessions of that type — most practised type first."""
+        rows = self._conn.execute(
+            "SELECT content_type, COUNT(*) AS total, SUM(duration_seconds) AS seconds, "
+            "AVG(wpm) AS avg_wpm, MAX(wpm) AS best_wpm, AVG(accuracy) AS avg_accuracy "
+            "FROM sessions GROUP BY content_type ORDER BY total DESC"
+        ).fetchall()
+        out = []
+        for r in rows:
+            last = self._conn.execute(
+                "SELECT difficulty, wpm FROM sessions WHERE content_type = ? "
+                "ORDER BY timestamp DESC LIMIT ?", (r["content_type"], recent)
+            ).fetchall()
+            out.append(dict(r) | {"level": last[0]["difficulty"], "recent_best": max(x["wpm"] for x in last)})
+        return out
+
+    def fetch_weak_keys(self, limit: int = 5, min_seen: int = 20) -> list[dict[str, Any]]:
+        """Keys with the highest miss rate across all sessions, ignoring rarely-typed keys."""
+        rows = self._conn.execute(
+            "SELECT expected AS key, COUNT(*) AS seen, SUM(correct = 0) AS misses FROM keystrokes "
+            "WHERE expected NOT IN (' ', char(10)) GROUP BY lower(expected) HAVING seen >= ? "
+            "ORDER BY 1.0 * misses / seen DESC LIMIT ?",
+            (min_seen, limit),
+        ).fetchall()
+        return [dict(r) | {"rate": r["misses"] / r["seen"]} for r in rows]
+
     def cache_excerpt(
         self, gutenberg_id: int, title: str, author: str, language: str,
         excerpt: str, fetched_at: str,

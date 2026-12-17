@@ -22,12 +22,14 @@ def _next_lesson_preview(app) -> str:
     return f"Next: {label}"
 
 
+# (hotkey, option id, label, colour) — each entry gets its own colour so the list scans at a glance
 MENU_ITEMS = [
-    ("s", "start", "start lesson"),
-    ("b", "library", "books"),
-    ("h", "history", "history"),
-    ("o", "settings", "settings"),
-    ("q", "quit", "quit"),
+    ("s", "start", "start lesson", "$accent"),
+    ("b", "library", "books", "$secondary"),
+    ("t", "statistics", "statistics", "$success"),
+    ("h", "history", "history", "$primary"),
+    ("o", "settings", "settings", "$finger-index"),
+    ("q", "quit", "quit", "$error"),
 ]
 
 
@@ -36,6 +38,7 @@ class MenuScreen(Screen):
         ("q", "quit", "Quit"),
         ("s", "jump_start", "Start Lesson"),
         ("b", "jump_library", "Books"),
+        ("t", "jump_statistics", "Statistics"),
         ("h", "jump_history", "History"),
         ("o", "jump_settings", "Settings"),
         # the old numeric shortcuts keep working for existing muscle memory
@@ -50,8 +53,8 @@ class MenuScreen(Screen):
             yield Static("typing tutor", classes="title")
             yield Label("", id="next-lesson-label", classes="dim")
             yield Label("", id="last-session-label", classes="dim")
-            yield KeyList(*(Option(row(k, label), id=oid) for k, oid, label in MENU_ITEMS), id="menu-list")
-        yield key_line(("↑↓", "move"), ("enter", "select"), ("s b h o", "jump"), ("q", "quit"))
+            yield KeyList(*(Option(row(k, label, color=c), id=oid) for k, oid, label, c in MENU_ITEMS), id="menu-list")
+        yield key_line(("↑↓", "move"), ("enter", "select"), ("s b t h o", "jump"), ("q", "quit"))
 
     def on_mount(self) -> None:
         storage = self.app.storage          # type: ignore[attr-defined]
@@ -66,6 +69,7 @@ class MenuScreen(Screen):
         {
             "start": self._start_lesson,
             "history": self._open_history,
+            "statistics": self._open_statistics,
             "settings": self._open_settings,
             "library": self._open_library,
             "quit": self.app.exit,
@@ -98,6 +102,10 @@ class MenuScreen(Screen):
         from typingapp.screens.history import HistoryScreen
         self.app.push_screen(HistoryScreen())
 
+    def _open_statistics(self) -> None:
+        from typingapp.screens.statistics import StatisticsScreen
+        self.app.push_screen(StatisticsScreen())
+
     def _open_settings(self) -> None:
         from typingapp.screens.settings import SettingsScreen
         self.app.push_screen(SettingsScreen())
@@ -114,6 +122,9 @@ class MenuScreen(Screen):
 
     def action_jump_history(self) -> None:
         self._open_history()
+
+    def action_jump_statistics(self) -> None:
+        self._open_statistics()
 
     def action_jump_settings(self) -> None:
         self._open_settings()

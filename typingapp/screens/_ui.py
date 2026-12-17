@@ -21,9 +21,9 @@ def key_line(*pairs: tuple[str, str], id: str | None = None) -> Static:
     return Static(keys(*pairs), classes="keys", id=id)
 
 
-def row(key: str, label: str, detail: str = "") -> str:
-    """One menu row: a hotkey column, the label, then an optional dim detail."""
-    k = f"[b $accent]{key}[/]" if key else " "
+def row(key: str, label: str, detail: str = "", color: str = "$accent") -> str:
+    """One menu row: a hotkey badge in the row's colour, the label, then an optional dim detail."""
+    k = f"[b $background on {color}] {key} [/]" if key else "   "
     tail = f"  [dim]{detail}[/]" if detail else ""
     return f"{k}  {label}{tail}"
 

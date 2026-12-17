@@ -48,7 +48,7 @@ Screen {
     height: auto;
 }
 
-/* Lists: plain text rows, no box. The highlighted row is the only thing that lights up. */
+/* Lists: plain text rows, no box. The highlighted row lights up in the primary colour. */
 OptionList {
     background: transparent;
     border: none;
@@ -69,7 +69,8 @@ OptionList > .option-list--option-highlighted {
 }
 
 OptionList:focus > .option-list--option-highlighted {
-    background: $panel;
+    background: $primary 30%;
+    color: $text;
     text-style: bold;
 }
 
@@ -197,4 +198,33 @@ MenuScreen .keys {
 
 #dictionary-panel-content {
     height: auto;
+}
+
+/* ---- statistics --------------------------------------------------------------------- */
+
+#kpis {
+    height: auto;
+}
+
+.kpi {
+    width: 1fr;
+    height: auto;
+    border: round $panel;
+    padding: 0 1;
+}
+
+.stats-row {
+    height: auto;
+    margin: 1 0 0 0;
+}
+
+.stats-card {
+    width: 1fr;
+    height: auto;
+    border: round $panel;
+    padding: 0 1;
+}
+
+.stats-card.wide {
+    width: 2fr;
 }

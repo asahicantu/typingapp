@@ -9,18 +9,20 @@ from textual.content import Content
 from typingapp.engine.keyboard_map import finger_for_char, key_position, layout_for
 
 KEY_WIDTH = 3
-ROW_OFFSETS = [0, 2, 3, 1]            # stagger of number/top/home/bottom rows (bottom starts with ⇧)
+GAP = " "                             # keys are separate squares, a column of background between
 TARGET = "b $background on $accent"   # the key to press
 HELPER = "b $background on $primary"  # Shift, held by the other hand
 LIT_FINGER = "b $accent"
 HELPER_FINGER = "b $primary"
-SAME_FINGER = "$primary"              # other keys the same finger owns
 OTHER = "dim"
 KEY_NAMES = {" ": "SPACE", "\n": "ENTER", "\t": "TAB"}
+# One colour per finger, used on its keys and on the hands, so the eye links the two.
+ZONE = {"pinky": "$secondary", "ring": "$primary", "middle": "$success", "index": "$finger-index",
+        "thumb": "$text-muted"}
 
-# Finger heights in lines, drawn like a hand seen from above: middle tallest, pinky shortest.
-_HEIGHTS = {"pinky": 2, "ring": 3, "middle": 4, "index": 3}
-_HAND_ROWS = 4
+# Finger lengths in lines, drawn like a hand seen from above: middle tallest, pinky shortest.
+_HEIGHTS = {"pinky": 1, "ring": 2, "middle": 3, "index": 2}
+_HAND_ROWS = 4                        # fingertip row + the longest finger
 _LEFT_ORDER = ["pinky", "ring", "middle", "index"]
 
 
@@ -41,59 +43,70 @@ def render_keyboard(char: str, language: str) -> list[Content]:
     finger = finger_for_char(char, language)
     shift = _shift_finger(char, language)
 
-    def key(label: str, style: str, width: int = KEY_WIDTH) -> tuple[str, str]:
-        return label.center(width), style
+    def key(label: str, owner: tuple[str, str] | None, lit: str | None = None, width: int = KEY_WIDTH):
+        if lit:
+            style = lit
+        elif owner is None:
+            style = "$text-muted on $panel"
+        elif owner == finger:
+            style = f"b $text on {ZONE[owner[1]]} 40%"   # the other keys this finger owns
+        else:
+            style = f"{ZONE[owner[1]]} on $panel"
+        return [(label.center(width), style), GAP]
+
+    def shift_key(side: str, width: int):
+        return key("⇧", (side, "pinky"), HELPER if shift and shift[0] == side else None, width)
 
     lines = []
     for r, keys in enumerate(layout["rows"]):
-        parts: list = [" " * ROW_OFFSETS[r]]
-        if r == 3:
-            parts.append(key("⇧", HELPER if shift and shift[0] == "Left" else OTHER))
+        parts: list = []
+        parts += {1: key("tab", None, width=4), 2: key("caps", None, width=5),
+                  3: shift_key("Left", 6)}.get(r, [])
         for c, k in enumerate(keys):
-            if target == (r, c):
-                style = TARGET
-            elif finger is not None and finger_for_char(k, language) == finger:
-                style = SAME_FINGER
-            else:
-                style = OTHER
-            parts.append(key(k.upper(), style))
-        if r == 2:
-            parts.append(key("⏎", TARGET if char == "\n" else OTHER))
-        if r == 3:
-            parts.append(key("⇧", HELPER if shift and shift[0] == "Right" else OTHER))
+            parts += key(k.upper(), finger_for_char(k, language), TARGET if target == (r, c) else None)
+        parts += {0: key("⌫", None, width=5), 2: key("⏎", ("Right", "pinky"), TARGET if char == "\n" else None, 5),
+                  3: shift_key("Right", 6)}.get(r, [])
         lines.append(Content.assemble(*parts))
-    lines.append(Content.assemble(" " * (ROW_OFFSETS[3] + KEY_WIDTH * 3),
-                                  key("space", TARGET if char == " " else OTHER, KEY_WIDTH * 6)))
+    lines.append(Content.assemble(" " * 15, *key("space", ("Left", "thumb"), TARGET if char == " " else None, 23)))
     return lines
 
 
 def render_hands(finger: tuple[str, str] | None, shift: tuple[str, str] | None = None) -> list[Content]:
-    """Two hands, fingers up, the one to use lit. Thumbs sit low, beside the index fingers."""
-    def style(hand: str, name: str) -> str:
-        return LIT_FINGER if (hand, name) == finger else HELPER_FINGER if (hand, name) == shift else OTHER
+    """Two outlined hands seen from above, fingers up; the finger to use is filled in."""
+    def look(hand: str, name: str) -> tuple[str, bool]:
+        if (hand, name) == finger:
+            return LIT_FINGER, True
+        if (hand, name) == shift:
+            return HELPER_FINGER, True
+        return ZONE[name], False
 
-    def fingers(hand: str, order: list[str], row: int) -> list:
-        parts: list = []
-        for name in order:
-            top = _HAND_ROWS - _HEIGHTS[name]
-            parts.append(("  ", "") if row < top else ("▄▄" if row == top else "██", style(hand, name)))
-            parts.append(" ")
-        return parts
+    def finger_cell(hand: str, name: str, row: int) -> tuple[str, str]:
+        style, filled = look(hand, name)
+        top = _HAND_ROWS - 1 - _HEIGHTS[name]
+        if row < top:
+            return "  ", ""
+        return ("╭╮" if row == top else "██" if filled else "││"), style
 
     def thumb(hand: str, row: int) -> tuple[str, str]:
-        return ("▄▄", style(hand, "thumb")) if row == _HAND_ROWS - 1 else ("  ", "")
+        style, filled = look(hand, "thumb")
+        return ("╭╮" if row == 0 else "██" if filled else "╰╯"), style
 
+    palm_w = len(_LEFT_ORDER) * 3 - 1
     lines = []
     for row in range(_HAND_ROWS):
+        left = [p for n in _LEFT_ORDER for p in (finger_cell("Left", n, row), " ")]
+        right = [p for n in _LEFT_ORDER[::-1] for p in (finger_cell("Right", n, row), " ")]
+        lines.append(Content.assemble(*left, " " * 6, *right))
+    for row in range(2):   # the palm, with the thumb tucked against its inner side
+        edge = ("│" + " " * (palm_w - 2) + "│") if row == 0 else ("╰" + "─" * (palm_w - 2) + "╯")
         lines.append(Content.assemble(
-            *fingers("Left", _LEFT_ORDER, row), thumb("Left", row), "    ",
-            thumb("Right", row), " ", *fingers("Right", _LEFT_ORDER[::-1], row),
-        ))
-    # the palm joins the four fingers, so the drawing reads as a hand rather than a bar chart
-    palm = ("▀" * (len(_LEFT_ORDER) * 3 - 1), OTHER)
-    lines.append(Content.assemble(palm, " " * 10, palm))  # 10 = left thumb + gap + right thumb + space
-    lines.append(Content.assemble(("    left", OTHER), " " * 14, ("right", OTHER)))
+            (edge, "$text-muted"), thumb("Left", row), "  ", thumb("Right", row), (edge, "$text-muted")))
+    lines.append(Content.assemble(("left".center(palm_w), OTHER), " " * 7, ("right".center(palm_w), OTHER)))
     return lines
+
+
+def legend() -> Content:
+    return Content.assemble(*[p for n in _LEFT_ORDER for p in (("■ ", ZONE[n]), (f"{n}  ", OTHER))])
 
 
 def describe(char: str, language: str) -> Content:
@@ -118,4 +131,4 @@ def render(char: str, language: str) -> Content:
     width = max(line.cell_length for line in kb) + 4
     kb += [Content("")] * (len(hands) - len(kb))
     rows = [k.pad_right(width - k.cell_length) + h for k, h in zip(kb, hands)]
-    return Content("\n").join([*rows, Content(""), describe(char, language)])
+    return Content("\n").join([*rows, Content(""), describe(char, language), legend()])

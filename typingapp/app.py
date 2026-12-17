@@ -23,6 +23,8 @@ INK_THEME = Theme(
     surface="#162031",
     panel="#1f2b40",
     dark=True,
+    variables={"finger-index": "#e8a0c8"},   # the finger guide's fourth finger colour
+
 )
 
 

@@ -76,6 +76,8 @@ LAYOUT = [
     ("epub_folder", "local epub folder"),
 ]
 LABEL_WIDTH = 34
+SECTION_COLORS = {"lesson": "$primary", "typing": "$accent", "display": "$secondary", "books": "$success"}
+CYCLED = {"content_type", "language", "session_duration", "difficulty", "word_count_override"}
 
 
 def _cycle(values: list, current, step: int):
@@ -123,7 +125,7 @@ class SettingsScreen(Screen):
         if key == "word_count_override":
             return str(cfg.word_count_override) if cfg.word_count_override else "auto"
         if key in TOGGLES:
-            return "[b $success]on[/]" if getattr(cfg, key) else "[dim]off[/]"
+            return "[b $background on $success] on [/]" if getattr(cfg, key) else "[$text-muted on $surface] off [/]"
         if key == "reading":
             return escape(_book_display_text(app))
         if key == "epub_folder":
@@ -133,8 +135,11 @@ class SettingsScreen(Screen):
     def _prompt(self, key: str | None, label: str):
         if key is None:
             spacer = "" if label == LAYOUT[0][1] else "\n"
-            return f"{spacer}[b $primary]{label}[/]"
-        return f"  {label:<{LABEL_WIDTH}}{self._value(key)}"
+            return f"{spacer}[b {SECTION_COLORS[label]}]■ {label.upper()}[/]"
+        value = self._value(key)
+        if key in CYCLED:   # ←→ cycles these; the arrows say so
+            value = f"[dim]◂[/] [b $primary]{value}[/] [dim]▸[/]"
+        return f"  {label:<{LABEL_WIDTH}}{value}"
 
     def _options(self) -> list[Option]:
         return [Option(self._prompt(key, label), id=key, disabled=key is None) for key, label in LAYOUT]
