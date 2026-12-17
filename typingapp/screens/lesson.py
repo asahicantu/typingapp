@@ -263,7 +263,11 @@ class LessonScreen(Screen):
 
     def _update_voice_label(self) -> None:
         label = self.query_one("#voice-val", Label)
-        if self._speaker() is None or self._scorer is None or not self._voice_wpm:
+        speaker = self._speaker()
+        if speaker is not None and speaker.status:
+            label.update(f"🔊 {speaker.status}")      # e.g. downloading the voice on first use
+            return
+        if speaker is None or self._scorer is None or not self._voice_wpm:
             label.update("")
             return
         ahead = self._voice_words_ahead()

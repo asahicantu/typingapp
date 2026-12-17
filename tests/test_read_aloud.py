@@ -18,6 +18,7 @@ TEXT = " ".join(f"w{i}" for i in range(30))
 
 class FakeSpeaker:
     available = True
+    status = ""
 
     def __init__(self):
         self.said, self.stops, self.language = [], 0, None
@@ -169,3 +170,41 @@ def test_pacing_math():
     assert tts.target_wpm("match", 0) == tts.MIN_WPM
     assert tts.word_seconds("four", 60) == 1.0          # 5 chars incl. space = 1 word = 1 s at 60 wpm
     assert tts.engine_rate(60) == 0 and tts.engine_rate(300) == 10
+
+
+def test_piper_length_scale_only_speeds_up_past_speech_pace():
+    assert tts.length_scale(40) == 1.0
+    assert tts.length_scale(300) == 0.5
+    assert 0.5 < tts.length_scale(200) < 1.0
+
+
+def test_piper_speaker_downloads_once_reports_status_and_speaks(tmp_path, monkeypatch):
+    # no network or audio device: fake the download, the voice model and the player
+    import sys, types, time
+    downloads, played = [], []
+
+    class FakeVoice:
+        def synthesize(self, text, config=None):
+            yield types.SimpleNamespace(audio_int16_bytes=b"\0\0" * 10, sample_rate=22050)
+
+    def fake_download(name, folder):
+        downloads.append(name)
+        assert speaker.status.startswith("downloading the Spanish voice")
+        (folder / f"{name}.onnx").write_bytes(b"model")
+
+    monkeypatch.setitem(sys.modules, "piper_tts", types.SimpleNamespace(
+        PiperVoice=types.SimpleNamespace(load=lambda path: FakeVoice()), SynthesisConfig=lambda **kw: kw))
+    monkeypatch.setitem(sys.modules, "piper_tts.download_voices", types.SimpleNamespace(download_voice=fake_download))
+    monkeypatch.setitem(sys.modules, "sounddevice", types.SimpleNamespace(
+        play=lambda audio, rate: played.append(rate), stop=lambda: None))
+
+    speaker = tts.PiperSpeaker(voice_dir=tmp_path)
+    assert speaker.available
+    speaker.set_language("es")
+    speaker.say("hola", 60)
+    for _ in range(100):
+        if played:
+            break
+        time.sleep(0.02)
+    speaker.close()
+    assert downloads == ["es_ES-davefx-medium"] and played == [22050] and speaker.status == ""

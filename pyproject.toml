@@ -8,6 +8,10 @@ version = "0.1.0"
 requires-python = ">=3.10"
 dependencies = ["textual>=0.80.0"]
 
+[project.optional-dependencies]
+# open-source offline read-aloud voice (GPL-3.0); without it the Windows built-in voice is used
+voice = ["piper-tts>=1.9", "sounddevice>=0.5"]
+
 [project.scripts]
 typingtutor = "typingapp.__main__:main"
 
