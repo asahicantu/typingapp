@@ -121,11 +121,10 @@ def test_gutenberg_search_runs_off_the_ui_thread_and_shows_warning_when_empty(tm
                 status = app.screen.query_one("#search-status", Label)
                 for _ in range(50):
                     await pilot.pause()
-                    if "unreachable" in str(status.content) or "No Gutenberg matches" in str(status.content):
+                    if "No books" in str(status.content):
                         break
                     await asyncio.sleep(0.05)
-                text = str(status.content)
-                assert "unreachable" in text or "No Gutenberg matches" in text
+                assert "No books" in str(status.content)
 
     asyncio.run(run())
     storage.close()

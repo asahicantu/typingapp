@@ -107,3 +107,11 @@ def test_epub_book_id_stable_across_calls_for_same_path(tmp_path):
 
 def test_epub_book_id_differs_for_different_paths(tmp_path):
     assert epub_book_id(str(tmp_path / "a.epub")) != epub_book_id(str(tmp_path / "b.epub"))
+
+
+def test_scan_expands_tilde_in_folder(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))  # expanduser reads this on Windows
+    (tmp_path / "Books").mkdir()
+    _write_epub(tmp_path / "Books" / "book.epub")
+    assert len(scan_epub_folder("~/Books")) == 1

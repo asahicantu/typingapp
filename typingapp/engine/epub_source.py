@@ -69,6 +69,7 @@ def epub_book_id(path: str) -> str:
 def scan_epub_folder(folder: str) -> list[EpubMeta]:
     if not folder:
         return []
+    folder = os.path.expanduser(folder)
     try:
         entries = os.listdir(folder)
     except OSError:

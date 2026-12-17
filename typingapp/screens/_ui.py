@@ -5,9 +5,12 @@ from textual.widgets import Static, OptionList
 from textual.widgets.option_list import Option
 
 
+def trail(*crumbs: str) -> str:
+    return "  ›  ".join(("typing tutor", *crumbs))
+
+
 def header(*crumbs: str) -> Static:
-    trail = "  ›  ".join(("typing tutor", *crumbs))
-    return Static(trail, classes="crumbs")
+    return Static(trail(*crumbs), classes="crumbs")
 
 
 def keys(*pairs: tuple[str, str]) -> str:
@@ -30,4 +33,4 @@ class KeyList(OptionList):
     BINDINGS = [("j", "cursor_down", "Down"), ("k", "cursor_up", "Up")]
 
 
-__all__ = ["header", "keys", "key_line", "row", "KeyList", "Option"]
+__all__ = ["trail", "header", "keys", "key_line", "row", "KeyList", "Option"]
